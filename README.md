@@ -15,7 +15,7 @@ py -m streamlit run app.py
 
 部署到 Streamlit Community Cloud 时，仓库入口选 `app.py`，在 **Advanced settings → Secrets** 填入 `DEMO_READONLY = "1"`，无需提供任何 LLM API key；建议选择与本地相同的 Python 3.13。`DEMO_READONLY` 是公开模式开关，不是密钥。`.streamlit/config.toml` 提供深色主题和本地端口；Cloud 可以覆盖端口。公开版隐藏评测重跑与审批提交，所有页面只读取打包快照。部署操作由仓库所有者完成。
 
-部署时可先选 `xxx.streamlit.app` 子域名；Community Cloud 不提供自有域名绑定。若需自有域名入口，在域名注册商或 Cloudflare 配置 URL 重定向到该子域名，应用代码无需改动。不要把 `.streamlit/secrets.toml` 提交到仓库。应用长时间无访问可能休眠，面试官首次打开时请稍等唤醒；投递或面试前可自行访问检查。公开版的 `requirements.txt` 仅安装界面依赖，启动时不导入 LangGraph、Chroma 或 embedding 模型。
+部署时可先选 `xxx.streamlit.app` 子域名；Community Cloud 不提供自有域名绑定。若需自有域名入口，在域名注册商或 Cloudflare 配置 URL 重定向到该子域名，应用代码无需改动。不要把 `.streamlit/secrets.toml` 提交到仓库。应用连续 12 小时无访问可能休眠，面试官首次打开时请稍等并按页面提示唤醒；投递或面试前可自行访问检查。公开版的 `requirements.txt` 仅安装界面依赖，启动时不导入 LangGraph、Chroma 或 embedding 模型。
 
 **公开发布请只推送 `public-demo` 分支，并在 Cloud 中选择该分支。** 本地旧 `main` 的历史提交曾包含原始图片，不能把 `main` 或所有分支一并推送到公开仓库。`public-demo` 是独立的单次提交历史，只含缩略图。
 
