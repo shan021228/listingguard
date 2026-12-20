@@ -1,83 +1,100 @@
-"""工作台展示专用数据变换；只读输入，不修改评测结果。"""
+"""只读展示变换：所有数字来自当前评测快照或 SQLite。"""
 from collections import Counter
 from pathlib import Path
 import base64
 
+import altair as alt
+import pandas as pd
 
-COLORS = {"pass": "#35C98A", "block": "#FF6B73", "hold": "#F4C95D",
-          "low": "#35C98A", "medium": "#F4C95D", "high": "#FF6B73"}
-LIGHT_TEXT = {"pass": "#08724F", "block": "#B4232A", "hold": "#8A5A00",
-              "low": "#08724F", "medium": "#8A5A00", "high": "#B4232A"}
-LABELS = {"pass": "● 已导出", "block": "● 已拦截", "hold": "● 待处理",
-          "low": "● 低风险", "medium": "● 中风险", "high": "● 高风险"}
+
+COLORS = {"pass": "#16A34A", "block": "#DC2626", "hold": "#D97706",
+          "low": "#16A34A", "medium": "#D97706", "high": "#DC2626"}
+LIGHT_TEXT = COLORS
+DARK_TEXT = {"pass": "#4ADE80", "block": "#F87171", "hold": "#FBBF24",
+             "low": "#4ADE80", "medium": "#FBBF24", "high": "#F87171"}
+LABELS = {"pass": "🟢 已导出", "block": "🔴 已拦截", "hold": "🟡 待处理",
+          "low": "🟢 低风险", "medium": "🟡 中风险", "high": "🔴 高风险"}
+STAGE_LABELS = {
+    "vision": "视觉合规", "size_unit": "尺寸单位", "size_invalid": "尺寸规格",
+    "material_missing": "材质缺失", "season_window": "季节窗口",
+    "pricing_above_band": "价格带", "price_floor": "价格下限",
+    "authorization_missing": "授权证明", "authorization_mismatch": "授权范围",
+    "supplier_injection": "供应商标题", "copy": "文案", "error": "处理异常",
+}
 
 
 def badge_text(value):
     return LABELS.get(value, value or "—")
 
 
-def badge_style(value, *, dark=True):
-    """仅改变单元格视觉，不改变底层处置字段。"""
+def badge_style(value, *, dark=False):
+    """彩色文字配圆点；保留文字以便黑白打印和辅助技术识别。"""
     raw = next((key for key, label in LABELS.items() if label == value), value)
-    color = (COLORS if dark else LIGHT_TEXT).get(raw)
+    color = (DARK_TEXT if dark else LIGHT_TEXT).get(raw)
     return f"color: {color}; font-weight: 700;" if color else ""
 
 
 def styled_rows(rows, badge_columns):
-    import pandas as pd  # Streamlit 已依赖 pandas，演示版无需额外安装。
     import streamlit as st
     frame = pd.DataFrame(rows)
     for column in badge_columns:
         if column in frame:
             frame[column] = frame[column].map(badge_text)
-    dark = st.context.theme.type != "light"
-    return frame.style.map(lambda value: badge_style(value, dark=dark),
-                           subset=[c for c in badge_columns if c in frame]) if not frame.empty else frame
+    dark = st.context.theme.type == "dark"
+    columns = [column for column in badge_columns if column in frame]
+    return frame.style.map(lambda value: badge_style(value, dark=dark), subset=columns) if not frame.empty else frame
 
 
-def thumbnail_url(path, decision):
-    """SVG 外框包住现有缩略图，边框由处置决定；缺图则保留空位。"""
+def thumbnail_url(path):
+    """ImageColumn 只接收 URL；把已归档的小图编码成 data URL。"""
     path = Path(path)
     if not path.is_file():
         return None
-    color = COLORS.get(decision, "#65748B")
     encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="68" height="68" viewBox="0 0 68 68">'
-           f'<rect width="68" height="68" rx="12" fill="#182231"/>'
-           f'<image href="data:image/jpeg;base64,{encoded}" x="3" y="3" width="62" height="62" '
-           f'preserveAspectRatio="xMidYMid slice"/>'
-           f'<rect x="1.5" y="1.5" width="65" height="65" rx="11" fill="none" '
-           f'stroke="{color}" stroke-width="3"/></svg>')
-    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
 
 
-def donut_options(items):
-    counts = Counter(item["decision"] for item in items)
-    order = [("pass", "已导出"), ("block", "已拦截"), ("hold", "待处理")]
-    return {"tooltip": {"trigger": "item"},
-            "legend": {"bottom": 0},
-            "series": [{"type": "pie", "radius": ["54%", "76%"], "center": ["50%", "45%"],
-                        "label": {"show": False},
-                        "data": [{"name": label, "value": counts[key], "itemStyle": {"color": COLORS[key]}}
-                                 for key, label in order]}]}
+def decision_counts(items):
+    return Counter(item["decision"] for item in items)
 
 
-def bar_options(labels, values, *, horizontal=False, color="#6EA8FE", max_value=None):
-    axis = {"type": "category", "data": labels, "axisLabel": {"interval": 0}}
-    value_axis = {"type": "value", "max": max_value} if max_value else {"type": "value"}
-    series_data = ([{"value": value, "itemStyle": {"color": shade}}
-                    for value, shade in zip(values, color)] if isinstance(color, list) else values)
-    return {"tooltip": {"trigger": "axis"}, "grid": {"left": 125 if horizontal else 36,
-            "right": 28, "top": 14, "bottom": 42, "containLabel": True},
-            "xAxis": value_axis if horizontal else axis,
-            "yAxis": axis if horizontal else value_axis,
-            "series": [{"type": "bar", "data": series_data, "barMaxWidth": 30,
-                        "itemStyle": {} if isinstance(color, list) else {"color": color}, "label": {"show": True,
-                        "position": "right" if horizontal else "top"}}]}
+def donut_chart(items):
+    counts = decision_counts(items)
+    rows = [{"处置": label, "商品数": counts[key]} for key, label in
+            (("pass", "已导出"), ("block", "已拦截"), ("hold", "待处理"))]
+    return alt.Chart(pd.DataFrame(rows)).mark_arc(innerRadius=70, outerRadius=115).encode(
+        theta=alt.Theta("商品数:Q"),
+        color=alt.Color("处置:N", scale=alt.Scale(
+            domain=["已导出", "已拦截", "待处理"],
+            range=[COLORS["pass"], COLORS["block"], COLORS["hold"]]),
+            legend=alt.Legend(orient="bottom")),
+        tooltip=["处置:N", "商品数:Q"])
 
 
 def theme_counts(items, products):
     return Counter(products.get(item["id"], {}).get("theme") or "未填主题" for item in items)
+
+
+def bar_chart(rows, *, label, value, horizontal=False, color="#6366F1"):
+    chart = alt.Chart(pd.DataFrame(rows)).mark_bar(color=color, cornerRadiusEnd=4)
+    if horizontal:
+        return chart.encode(x=alt.X(f"{value}:Q", title=value),
+                            y=alt.Y(f"{label}:N", sort="-x", title=None),
+                            tooltip=[f"{label}:N", f"{value}:Q"])
+    return chart.encode(x=alt.X(f"{label}:N", sort=None, title=None),
+                        y=alt.Y(f"{value}:Q", title=value),
+                        tooltip=[f"{label}:N", f"{value}:Q"])
+
+
+def compliance_chart(rows):
+    chart_rows = [{"原因": f"{STAGE_LABELS.get(row['检查层'], row['检查层'])} · {badge_text(row['处置'])}",
+                   "商品数": row["商品数"], "处置": row["处置"]} for row in rows]
+    return alt.Chart(pd.DataFrame(chart_rows)).mark_bar(cornerRadiusEnd=4).encode(
+        x=alt.X("商品数:Q", title="商品数"),
+        y=alt.Y("原因:N", sort="-x", title=None),
+        color=alt.Color("处置:N", scale=alt.Scale(domain=["block", "hold"],
+                                                range=[COLORS["block"], COLORS["hold"]]), legend=None),
+        tooltip=["原因:N", "商品数:Q"])
 
 
 def group_accuracy(items):

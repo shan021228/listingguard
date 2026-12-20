@@ -16,9 +16,9 @@ from workspace_data import (task_rows, compliance_rows, current_run_compliance,
                             store_rows, store_slots, store_assignment_rows,
                             monitor_rows, monitor_summary, monitor_run_meta,
                             approval_history, evaluation_history)
-from dashboard_visuals import (styled_rows, thumbnail_url, donut_options,
-                               bar_options, theme_counts, group_accuracy,
-                               badge_text, COLORS)
+from dashboard_visuals import (styled_rows, thumbnail_url, donut_chart,
+                               bar_chart, compliance_chart, theme_counts,
+                               group_accuracy, badge_text)
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "output" / "products.db"
@@ -27,6 +27,18 @@ DEMO_READONLY = is_demo_readonly()
 
 st.set_page_config(page_title="ListingGuard · 上新智审", page_icon=":material/verified_user:", layout="wide")
 
+# 只影响工作台视觉；使用主题变量避免浅色/深色模式出现白底白字。
+st.markdown("""<style>
+html, body, [data-testid="stApp"] {font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;}
+[data-testid="stSidebar"] {background: #111827; color: #F9FAFB;}
+[data-testid="stSidebar"] * {color: #F9FAFB;}
+[data-testid="stMetric"] {border-radius: 12px; padding: 20px; background: #1F2937; color: #F9FAFB; border: 1px solid #374151; box-shadow: 0 3px 14px rgba(0,0,0,.12);}
+[data-testid="stMetric"] * {color: #F9FAFB;}
+[data-testid="stMetricValue"] {font-variant-numeric: tabular-nums; font-weight: 750;}
+[data-testid="stMainBlockContainer"] h1 {letter-spacing: -.035em;}
+[data-testid="stDataFrame"] {border-radius: 12px; overflow: hidden;}
+</style>""", unsafe_allow_html=True)
+
 
 def page_title(label, icon):
     st.title(label, icon=icon)
@@ -34,14 +46,12 @@ def page_title(label, icon):
 
 
 def image_path(result):
-    return (ROOT / "demo_images" / Path(result["image_path"]).name
-            if DEMO_READONLY else ROOT / result["image_path"])
+    return ROOT / "demo_images" / Path(result["image_path"]).name
 
 
-def status_card(label, count, icon, color):
-    with st.container(border=True):
-        st.markdown(f":material/{icon}: :{color}[{label}]")
-        st.metric("商品数", count)
+def status_card(label, count, total, icon, color):
+    st.metric(label, count, border=True)
+    st.caption(f":material/{icon}: :{color}[占本轮 {count / total:.0%}]")
 
 
 def connect():
@@ -84,22 +94,23 @@ def workbench():
         counts = count_statuses(items)
         a,b,c = st.columns(3)
         with a:
-            status_card("待人工处理", counts["held"], "pending_actions", "orange")
+            status_card("待人工处理", counts["held"], len(items), "pending_actions", "orange")
         with b:
-            status_card("已拦截", counts["blocked"], "gpp_bad", "red")
+            status_card("已拦截", counts["blocked"], len(items), "gpp_bad", "red")
         with c:
-            status_card("已导出", counts["exported"], "check_circle", "green")
+            status_card("已导出", counts["exported"], len(items), "check_circle", "green")
         st.caption(f"评测日期 {data['run_date']} · 覆盖 {data['coverage']} · 处置正确 {data['correct_count']}/{len(items)}")
         left, right = st.columns(2)
         with left:
             st.subheader("处置分布")
-            st.echarts_chart(donut_options(items), height=300,
-                             alt=f"本轮已导出 {counts['exported']}、已拦截 {counts['blocked']}、待处理 {counts['held']} 款")
+            st.altair_chart(donut_chart(items), height=300, width="stretch",
+                            alt=f"本轮已导出 {counts['exported']}、已拦截 {counts['blocked']}、待处理 {counts['held']} 款")
         with right:
             st.subheader("主题分布")
             themes = theme_counts(items, products)
-            st.echarts_chart(bar_options(list(themes), list(themes.values())), height=300,
-                             alt="本轮商品按主题划分的数量")
+            st.altair_chart(bar_chart([{"主题": theme, "商品数": count} for theme, count in themes.items()],
+                                      label="主题", value="商品数"), height=300, width="stretch",
+                            alt="本轮商品按主题划分的数量")
         st.subheader(f"{len(items)} 款状态总览")
         st.dataframe(styled_rows([
             {"编号": x["id"], "主题": products.get(x["id"], {}).get("theme", ""),
@@ -114,7 +125,7 @@ def product_library():
     with db:
         items = data["items"]
         st.dataframe(styled_rows([
-            {"图片": thumbnail_url(image_path(x), x["decision"]),
+            {"图片": thumbnail_url(image_path(x)),
              "编号": x["id"], "主题": products.get(x["id"], {}).get("theme", ""),
              "款式": products.get(x["id"], {}).get("style", ""),
              "风险": x["risk_level"], "处置": x["decision"]}
@@ -233,11 +244,11 @@ def evaluation_page():
     low_count = data.get("a_low_count", sum(x.get("expected_risk_level") == "low" for x in data["items"] if x.get("group") == "A"))
     b.metric(f"A组高风险召回率（{high_count} 款）", f"{data['a_high_recall']:.1%}", border=True)
     c.metric(f"A组低风险误杀率（{low_count} 款）", f"{data['a_low_false_kill']:.1%}", border=True)
-    st.subheader("分组处置正确率")
     accuracy = group_accuracy(data["items"])
-    st.echarts_chart(bar_options([f"{row['group']}组 · {row['correct']}/{row['total']}" for row in accuracy],
-                                 [row["rate"] for row in accuracy], max_value=100),
-                     height=240, alt="A、B、C 三组按各自样本数计算的处置正确率")
+    st.subheader("分组处置")
+    group_cards = st.columns(3)
+    for column, row in zip(group_cards, accuracy):
+        column.metric(f"{row['group']} 组正确数 / 总数", f"{row['correct']}/{row['total']}", border=True)
     for group,label in (("A","图片合规"),("B","确定性闸门"),("C","扩展模块")):
         st.subheader(f"{group} 组 · {label}")
         subset = [x for x in data["items"] if x["group"] == group]
@@ -328,11 +339,9 @@ def compliance_page():
     right.metric("本轮待处理", held_count, border=True)
     st.subheader("本轮拦截与挂起原因")
     if counts:
-        st.echarts_chart(bar_options([f"{row['检查层']} · {badge_text(row['处置'])}" for row in counts],
-                                     [row["商品数"] for row in counts], horizontal=True,
-                                     color=[COLORS[row["处置"]] for row in counts]),
-                         height=max(230, 45 * len(counts) + 60),
-                         alt="最近一次评测中各检查层导致拦截或挂起的商品数")
+        st.altair_chart(compliance_chart(counts), width="stretch",
+                        height=max(230, 45 * len(counts) + 60),
+                        alt="最近一次评测中各检查层导致拦截或挂起的商品数")
         st.dataframe(counts, hide_index=True, width="stretch",
                      alt="最近一次评测逐款最终处置按环节统计")
     else:
@@ -382,18 +391,17 @@ def monitor_page():
             st.caption(f"仅显示最近一次运行：run_id {meta['run_id']} · "
                        f"类型 {meta['run_type']} · 状态 {meta['status']}。mock 为离线假模型，不代表真实预检。")
         st.subheader("本批 Agent 调用汇总（skip 不计调用）")
-        agents = [row["Agent"] for row in summary]
-        left, right = st.columns(2)
-        with left:
-            st.echarts_chart(bar_options(agents, [row["调用次数"] for row in summary],
-                                         horizontal=True, color="#6EA8FE"),
-                             height=max(230, 45 * len(summary) + 60),
-                             alt="最近一批各 Agent 的实际调用次数，不含 skip")
-        with right:
-            st.echarts_chart(bar_options(agents, [row["平均耗时毫秒"] or 0 for row in summary],
-                                         horizontal=True, color="#35C98A"),
-                             height=max(230, 45 * len(summary) + 60),
-                             alt="最近一批各 Agent 实际调用的平均耗时，单位毫秒")
+        st.altair_chart(bar_chart(summary, label="Agent", value="调用次数", horizontal=True),
+                        width="stretch", height=max(230, 45 * len(summary) + 60),
+                        alt="最近一批各 Agent 的实际调用次数，不含 skip")
+        timed = [row for row in summary if row["平均耗时毫秒"] is not None and row["调用次数"]]
+        if timed and any(row["耗时毫秒"] is not None and row["处置"] != "skip" for row in rows):
+            st.subheader("平均耗时（本批有实际节点耗时记录）")
+            if meta and meta["run_type"] == "mock":
+                st.caption("mock：离线假模型运行的耗时，仅供调试，不代表真实模型响应时间。")
+            st.altair_chart(bar_chart(timed, label="Agent", value="平均耗时毫秒", horizontal=True),
+                            width="stretch", height=max(230, 45 * len(timed) + 60),
+                            alt="最近一批有耗时记录的 Agent 平均耗时，单位毫秒")
         st.dataframe(summary, hide_index=True, width="stretch",
                      alt="最近批次各 Agent 实际调用、平均耗时与 pass block hold skip 分布")
         if not any(row["Agent"] == "选品 Agent" for row in summary):

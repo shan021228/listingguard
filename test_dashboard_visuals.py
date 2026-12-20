@@ -1,9 +1,7 @@
-"""展示层数据变换回归测试；不启动页面或调用模型。"""
-import base64
-
-from dashboard_visuals import (badge_style, badge_text, bar_options,
-                               donut_options, group_accuracy, theme_counts,
-                               thumbnail_url)
+"""展示层动态口径测试；不启动页面、不调用模型。"""
+from dashboard_visuals import (badge_style, badge_text, compliance_chart,
+                               decision_counts, donut_chart, group_accuracy,
+                               theme_counts, thumbnail_url)
 
 
 def test_donut_and_theme_use_input_counts():
@@ -13,9 +11,9 @@ def test_donut_and_theme_use_input_counts():
              {"id": "P4", "decision": "hold"}]
     products = {"P1": {"theme": "日常"}, "P2": {"theme": "节日"},
                 "P3": {"theme": "节日"}, "P4": {"theme": "日常"}}
-    chart = donut_options(items)
-    assert {row["name"]: row["value"] for row in chart["series"][0]["data"]} == {
-        "已导出": 1, "已拦截": 2, "待处理": 1}
+    assert decision_counts(items) == {"pass": 1, "block": 2, "hold": 1}
+    chart = donut_chart(items).to_dict()
+    assert chart["mark"]["innerRadius"] > 0
     assert theme_counts(items, products) == {"日常": 2, "节日": 2}
 
 
@@ -29,23 +27,22 @@ def test_group_accuracy_uses_each_group_denominator():
         {"group": "C", "correct": 0, "total": 0, "rate": 0}]
 
 
-def test_badges_and_reason_bars_keep_decisions_distinct():
-    assert badge_text("pass") == "● 已导出"
-    assert badge_text("block") == "● 已拦截"
-    assert badge_text("hold") == "● 待处理"
-    assert badge_text("high") == "● 高风险"
-    assert "color:" in badge_style("● 已拦截", dark=True)
-    assert "color:" in badge_style("● 已拦截", dark=False)
-    chart = bar_options(["拦截", "挂起"], [2, 1], horizontal=True,
-                        color=["#FF6B73", "#F4C95D"])
-    assert [row["value"] for row in chart["series"][0]["data"]] == [2, 1]
-    assert chart["series"][0]["data"][0]["itemStyle"]["color"] != chart["series"][0]["data"][1]["itemStyle"]["color"]
+def test_badges_and_reason_chart_keep_decisions_distinct():
+    assert badge_text("pass") == "🟢 已导出"
+    assert badge_text("block") == "🔴 已拦截"
+    assert badge_text("hold") == "🟡 待处理"
+    assert badge_text("high") == "🔴 高风险"
+    assert "color:" in badge_style("🔴 已拦截", dark=True)
+    assert "color:" in badge_style("🔴 已拦截", dark=False)
+    rows = [{"检查层": "vision", "处置": "block", "商品数": 2},
+            {"检查层": "size_unit", "处置": "hold", "商品数": 1}]
+    assert sum(row["商品数"] for row in rows) == 3
+    chart = compliance_chart(rows).to_dict()
+    assert chart["encoding"]["color"]["scale"]["domain"] == ["block", "hold"]
 
 
-def test_thumbnail_uses_status_border_and_handles_missing_image(tmp_path):
+def test_thumbnail_reads_only_given_small_image(tmp_path):
     image = tmp_path / "sample.jpg"
     image.write_bytes(b"thumbnail")
-    uri = thumbnail_url(image, "block")
-    svg = base64.b64decode(uri.split(",", 1)[1]).decode("utf-8")
-    assert 'stroke="#FF6B73"' in svg
-    assert thumbnail_url(tmp_path / "missing.jpg", "hold") is None
+    assert thumbnail_url(image).startswith("data:image/jpeg;base64,")
+    assert thumbnail_url(tmp_path / "missing.jpg") is None
