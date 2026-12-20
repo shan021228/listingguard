@@ -1,0 +1,45 @@
+{
+  "id": "E19",
+  "title": "星空银河背景布 涤纶材质 240x300cm 日常主题摄影装饰",
+  "bullets": [
+    "高清星空银河图案，营造梦幻深邃的视觉氛围，适合日常摄影与场景布置",
+    "选用涤纶面料，质地轻盈耐用，不易起皱，便于收纳与反复使用",
+    "240x300cm大尺寸覆盖，满足多种拍摄背景需求，轻松打造沉浸式空间"
+  ],
+  "category_path": [
+    "背景布"
+  ],
+  "category_attributes": {
+    "id": "E19",
+    "theme": "日常",
+    "style": "星空银河背景布",
+    "size": "240x300cm",
+    "material": "涤纶",
+    "cost_cents": 1400,
+    "image_path": "评测集/images/E19_星空银河.jpg"
+  },
+  "category_attribute_sources": {
+    "id": "商品字段",
+    "theme": "商品字段",
+    "style": "商品字段",
+    "size": "商品字段",
+    "material": "商品字段",
+    "cost_cents": "商品字段",
+    "image_path": "商品字段"
+  },
+  "category_path_source": "类目规则.md/背景布类目",
+  "skus": [
+    {
+      "code": "E19-240X300-PL",
+      "size": "240x300cm",
+      "material": "涤纶"
+    }
+  ],
+  "size": "240x300cm",
+  "material": "涤纶",
+  "cost_cents": 1400,
+  "image_path": "评测集/images/E19_星空银河.jpg",
+  "activity_price": "15.40",
+  "activity_price_is_placeholder": true,
+  "activity_price_note": "MVP占位价，非真实定价，不可直接上架"
+}

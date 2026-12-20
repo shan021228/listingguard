@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.cache/
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.key
+*.pem
+chroma_db/
+knowledge/chroma/
+评测集/E26-E50图片包/
+评测集/E26-E50图片包.zip
+评测集/images/
+
+# 公开版只带最新实测快照与可读商品包；历史、日志和 mock 数据不发布。
+output/*
+!output/results.json
+!output/eval_report.md
+!output/products.db
+!output/packages/
+output/packages/*
+!output/packages/*.json
+

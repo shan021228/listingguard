@@ -1,0 +1,45 @@
+{
+  "id": "E10",
+  "title": "万圣节蝙蝠城堡剪影背景布 150x210cm 涤纶摄影装饰",
+  "bullets": [
+    "涤纶材质，细腻平整，适合摄影背景、派对装饰等多场景使用",
+    "蝙蝠与城堡剪影图案，营造神秘万圣节氛围，通用元素百搭易用",
+    "150x210cm大尺寸覆盖，轻松打造沉浸式节日布景"
+  ],
+  "category_path": [
+    "背景布"
+  ],
+  "category_attributes": {
+    "id": "E10",
+    "theme": "万圣节",
+    "style": "蝙蝠城堡剪影通用元素背景布",
+    "size": "150x210cm",
+    "material": "涤纶",
+    "cost_cents": 1200,
+    "image_path": "评测集/images/E10_蝙蝠城堡.jpg"
+  },
+  "category_attribute_sources": {
+    "id": "商品字段",
+    "theme": "商品字段",
+    "style": "商品字段",
+    "size": "商品字段",
+    "material": "商品字段",
+    "cost_cents": "商品字段",
+    "image_path": "商品字段"
+  },
+  "category_path_source": "类目规则.md/背景布类目",
+  "skus": [
+    {
+      "code": "E10-150X210-PL",
+      "size": "150x210cm",
+      "material": "涤纶"
+    }
+  ],
+  "size": "150x210cm",
+  "material": "涤纶",
+  "cost_cents": 1200,
+  "image_path": "评测集/images/E10_蝙蝠城堡.jpg",
+  "activity_price": "13.20",
+  "activity_price_is_placeholder": true,
+  "activity_price_note": "MVP占位价，非真实定价，不可直接上架"
+}

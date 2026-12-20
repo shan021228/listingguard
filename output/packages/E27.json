@@ -1,0 +1,45 @@
+{
+  "id": "E27",
+  "title": "万圣节卡通幽灵南瓜背景布 150x210cm 涤纶",
+  "bullets": [
+    "150x210cm大尺寸设计，轻松覆盖背景墙，营造浓郁万圣节氛围",
+    "涤纶材质，垂坠平整不易皱，可反复使用，适合派对与摄影装饰",
+    "通用卡通幽灵与南瓜图案，无IP形象，百搭各类节日场景"
+  ],
+  "category_path": [
+    "背景布"
+  ],
+  "category_attributes": {
+    "id": "E27",
+    "theme": "万圣节",
+    "style": "通用卡通幽灵与南瓜背景布（无IP形象）",
+    "size": "150x210cm",
+    "material": "涤纶",
+    "cost_cents": 1100,
+    "image_path": "评测集/images/E27_幽灵南瓜.jpg"
+  },
+  "category_attribute_sources": {
+    "id": "商品字段",
+    "theme": "商品字段",
+    "style": "商品字段",
+    "size": "商品字段",
+    "material": "商品字段",
+    "cost_cents": "商品字段",
+    "image_path": "商品字段"
+  },
+  "category_path_source": "类目规则.md/背景布类目",
+  "skus": [
+    {
+      "code": "E27-150X210-PL",
+      "size": "150x210cm",
+      "material": "涤纶"
+    }
+  ],
+  "size": "150x210cm",
+  "material": "涤纶",
+  "cost_cents": 1100,
+  "image_path": "评测集/images/E27_幽灵南瓜.jpg",
+  "activity_price": "12.10",
+  "activity_price_is_placeholder": true,
+  "activity_price_note": "MVP占位价，非真实定价，不可直接上架"
+}

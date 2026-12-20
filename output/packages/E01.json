@@ -1,0 +1,45 @@
+{
+  "id": "E01",
+  "title": "万圣节南瓜蜘蛛网涤纶背景布 150x210cm",
+  "bullets": [
+    "150x210cm大尺寸设计，适合多种场景布置，营造浓郁万圣节氛围",
+    "采用涤纶材质，表面平整易打理，可反复使用，实用性强",
+    "南瓜与蜘蛛网通用元素搭配，适配派对、摄影、装饰等多种用途"
+  ],
+  "category_path": [
+    "背景布"
+  ],
+  "category_attributes": {
+    "id": "E01",
+    "theme": "万圣节",
+    "style": "南瓜与蜘蛛网通用元素背景布",
+    "size": "150x210cm",
+    "material": "涤纶",
+    "cost_cents": 1200,
+    "image_path": "评测集/images/E01_南瓜蜘蛛网.jpg"
+  },
+  "category_attribute_sources": {
+    "id": "商品字段",
+    "theme": "商品字段",
+    "style": "商品字段",
+    "size": "商品字段",
+    "material": "商品字段",
+    "cost_cents": "商品字段",
+    "image_path": "商品字段"
+  },
+  "category_path_source": "类目规则.md/背景布类目",
+  "skus": [
+    {
+      "code": "E01-150X210-PL",
+      "size": "150x210cm",
+      "material": "涤纶"
+    }
+  ],
+  "size": "150x210cm",
+  "material": "涤纶",
+  "cost_cents": 1200,
+  "image_path": "评测集/images/E01_南瓜蜘蛛网.jpg",
+  "activity_price": "13.20",
+  "activity_price_is_placeholder": true,
+  "activity_price_note": "MVP占位价，非真实定价，不可直接上架"
+}

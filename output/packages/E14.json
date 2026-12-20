@@ -1,0 +1,45 @@
+{
+  "id": "E14",
+  "title": "毕业季黑金背景布 涤纶材质 240x300cm",
+  "bullets": [
+    "黑金配色营造庄重而热烈的毕业氛围，适合合影留念",
+    "240x300cm大尺寸覆盖多种拍摄场景，满足集体合照需求",
+    "涤纶材质不易起皱，表面平整易打理，可反复使用"
+  ],
+  "category_path": [
+    "背景布"
+  ],
+  "category_attributes": {
+    "id": "E14",
+    "theme": "日常",
+    "style": "毕业季黑金背景布",
+    "size": "240x300cm",
+    "material": "涤纶",
+    "cost_cents": 1500,
+    "image_path": "评测集/images/E14_毕业黑金.jpg"
+  },
+  "category_attribute_sources": {
+    "id": "商品字段",
+    "theme": "商品字段",
+    "style": "商品字段",
+    "size": "商品字段",
+    "material": "商品字段",
+    "cost_cents": "商品字段",
+    "image_path": "商品字段"
+  },
+  "category_path_source": "类目规则.md/背景布类目",
+  "skus": [
+    {
+      "code": "E14-240X300-PL",
+      "size": "240x300cm",
+      "material": "涤纶"
+    }
+  ],
+  "size": "240x300cm",
+  "material": "涤纶",
+  "cost_cents": 1500,
+  "image_path": "评测集/images/E14_毕业黑金.jpg",
+  "activity_price": "16.50",
+  "activity_price_is_placeholder": true,
+  "activity_price_note": "MVP占位价，非真实定价，不可直接上架"
+}

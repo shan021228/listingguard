@@ -1,0 +1,6 @@
+-r requirements.txt
+langgraph==1.2.11
+chromadb==1.5.9
+sentence-transformers==6.3.0
+pytest==9.2.0
+Pillow==12.3.0

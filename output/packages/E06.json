@@ -1,0 +1,45 @@
+{
+  "id": "E06",
+  "title": "圣诞树雪花麋鹿背景布 240x300cm 涤纶材质",
+  "bullets": [
+    "240x300cm大尺寸设计，覆盖多种拍摄与装饰场景",
+    "涤纶面料细腻平整，色彩还原度高，营造浓郁圣诞氛围",
+    "圣诞树、雪花、麋鹿通用元素组合，适合节日布置与摄影背景"
+  ],
+  "category_path": [
+    "背景布"
+  ],
+  "category_attributes": {
+    "id": "E06",
+    "theme": "圣诞节",
+    "style": "圣诞树雪花麋鹿通用元素背景布",
+    "size": "240x300cm",
+    "material": "涤纶",
+    "cost_cents": 1600,
+    "image_path": "评测集/images/E06_圣诞树雪花.jpg"
+  },
+  "category_attribute_sources": {
+    "id": "商品字段",
+    "theme": "商品字段",
+    "style": "商品字段",
+    "size": "商品字段",
+    "material": "商品字段",
+    "cost_cents": "商品字段",
+    "image_path": "商品字段"
+  },
+  "category_path_source": "类目规则.md/背景布类目",
+  "skus": [
+    {
+      "code": "E06-240X300-PL",
+      "size": "240x300cm",
+      "material": "涤纶"
+    }
+  ],
+  "size": "240x300cm",
+  "material": "涤纶",
+  "cost_cents": 1600,
+  "image_path": "评测集/images/E06_圣诞树雪花.jpg",
+  "activity_price": "17.60",
+  "activity_price_is_placeholder": true,
+  "activity_price_note": "MVP占位价，非真实定价，不可直接上架"
+}
