@@ -17,6 +17,8 @@ py -m streamlit run app.py
 
 部署时可先选 `xxx.streamlit.app` 子域名；Community Cloud 不提供自有域名绑定。若需自有域名入口，在域名注册商或 Cloudflare 配置 URL 重定向到该子域名，应用代码无需改动。不要把 `.streamlit/secrets.toml` 提交到仓库。应用长时间无访问可能休眠，面试官首次打开时请稍等唤醒；投递或面试前可自行访问检查。公开版的 `requirements.txt` 仅安装界面依赖，启动时不导入 LangGraph、Chroma 或 embedding 模型。
 
+**公开发布请只推送 `public-demo` 分支，并在 Cloud 中选择该分支。** 本地旧 `main` 的历史提交曾包含原始图片，不能把 `main` 或所有分支一并推送到公开仓库。`public-demo` 是独立的单次提交历史，只含缩略图。
+
 ## 启动
 
 在项目目录运行：
