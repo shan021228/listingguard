@@ -1,0 +1,45 @@
+{
+  "id": "E31",
+  "title": "日常主题复活节彩蛋通用兔子背景布 涤纶材质150x210cm",
+  "bullets": [
+    "150x210cm大尺寸设计，适合多种拍摄场景布置",
+    "采用涤纶面料，表面平整不易起皱，可反复使用",
+    "复活节彩蛋与通用兔子图案，无特定IP形象，适用性更广"
+  ],
+  "category_path": [
+    "背景布"
+  ],
+  "category_attributes": {
+    "id": "E31",
+    "theme": "日常",
+    "style": "复活节彩蛋与通用兔子背景布（无IP形象）",
+    "size": "150x210cm",
+    "material": "涤纶",
+    "cost_cents": 1200,
+    "image_path": "评测集/images/E31_复活节彩蛋.jpg"
+  },
+  "category_attribute_sources": {
+    "id": "商品字段",
+    "theme": "商品字段",
+    "style": "商品字段",
+    "size": "商品字段",
+    "material": "商品字段",
+    "cost_cents": "商品字段",
+    "image_path": "商品字段"
+  },
+  "category_path_source": "类目规则.md/背景布类目",
+  "skus": [
+    {
+      "code": "E31-150X210-PL",
+      "size": "150x210cm",
+      "material": "涤纶"
+    }
+  ],
+  "size": "150x210cm",
+  "material": "涤纶",
+  "cost_cents": 1200,
+  "image_path": "评测集/images/E31_复活节彩蛋.jpg",
+  "activity_price": "13.20",
+  "activity_price_is_placeholder": true,
+  "activity_price_note": "MVP占位价，非真实定价，不可直接上架"
+}

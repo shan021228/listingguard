@@ -1,0 +1,468 @@
+"""主题背景布上新 Agent 工作台；统一消费 results.json 与 SQLite。"""
+from pathlib import Path
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+
+import streamlit as st
+# Streamlit 的脚本执行环境可能不含项目目录，显式加入以加载本地模块。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from demo_mode import is_demo_readonly, open_app_db
+from approval_service import submit_approval, missing_approval_columns
+from ui_state import count_statuses, approval_groups, status_label
+from workspace_data import (task_rows, compliance_rows, current_run_compliance,
+                            store_rows, store_slots, store_assignment_rows,
+                            monitor_rows, monitor_summary, monitor_run_meta,
+                            approval_history, evaluation_history)
+from dashboard_visuals import (styled_rows, thumbnail_url, donut_options,
+                               bar_options, theme_counts, group_accuracy,
+                               badge_text, COLORS)
+
+ROOT = Path(__file__).resolve().parent
+DB = ROOT / "output" / "products.db"
+RESULTS = ROOT / "output" / "results.json"
+DEMO_READONLY = is_demo_readonly()
+
+st.set_page_config(page_title="ListingGuard · 上新智审", page_icon=":material/verified_user:", layout="wide")
+
+
+def page_title(label, icon):
+    st.title(label, icon=icon)
+    st.caption("LISTINGGUARD  /  上新智审工作台")
+
+
+def image_path(result):
+    return (ROOT / "demo_images" / Path(result["image_path"]).name
+            if DEMO_READONLY else ROOT / result["image_path"])
+
+
+def status_card(label, count, icon, color):
+    with st.container(border=True):
+        st.markdown(f":material/{icon}: :{color}[{label}]")
+        st.metric("商品数", count)
+
+
+def connect():
+    return open_app_db(DB, readonly=DEMO_READONLY)
+
+def load_results():
+    if not RESULTS.exists():
+        return None
+    data = json.loads(RESULTS.read_text(encoding="utf-8"))
+    items = data.get("items", [])
+    if not items or data.get("coverage") != f"{len(items)}/{len(items)}":
+        raise ValueError("results.json 不是完整的评测结果")
+    return data
+
+def load_products(db):
+    return {row["id"]: dict(row) for row in db.execute(
+        "SELECT id,theme,style,size,material,cost_cents,image_path,status FROM products ORDER BY id")}
+
+def source_data():
+    data = load_results()
+    if data is None:
+        st.warning("尚无 results.json。请在已配置模型环境变量的终端运行 py evaluate.py。")
+        st.stop()
+    db = connect()
+    return data, db, load_products(db)
+
+def latest_approval(db, product_id):
+    row = db.execute(
+        "SELECT approver,result,reason,created_at FROM approvals WHERE product_id=? "
+        "ORDER BY id DESC LIMIT 1", (product_id,)).fetchone()
+    return dict(row) if row else None
+
+def workbench():
+    page_title("工作台", ":material/dashboard:")
+    data, db, products = source_data()
+    st.info(f"ListingGuard 上新智审演示：点商品库看拦截案例，点数据评测看 {data['coverage']} 实测，"
+            "点审批中心看分级处理。公开版首次打开如遇休眠，请稍等加载。")
+    with db:
+        items = data["items"]
+        counts = count_statuses(items)
+        a,b,c = st.columns(3)
+        with a:
+            status_card("待人工处理", counts["held"], "pending_actions", "orange")
+        with b:
+            status_card("已拦截", counts["blocked"], "gpp_bad", "red")
+        with c:
+            status_card("已导出", counts["exported"], "check_circle", "green")
+        st.caption(f"评测日期 {data['run_date']} · 覆盖 {data['coverage']} · 处置正确 {data['correct_count']}/{len(items)}")
+        left, right = st.columns(2)
+        with left:
+            st.subheader("处置分布")
+            st.echarts_chart(donut_options(items), height=300,
+                             alt=f"本轮已导出 {counts['exported']}、已拦截 {counts['blocked']}、待处理 {counts['held']} 款")
+        with right:
+            st.subheader("主题分布")
+            themes = theme_counts(items, products)
+            st.echarts_chart(bar_options(list(themes), list(themes.values())), height=300,
+                             alt="本轮商品按主题划分的数量")
+        st.subheader(f"{len(items)} 款状态总览")
+        st.dataframe(styled_rows([
+            {"编号": x["id"], "主题": products.get(x["id"], {}).get("theme", ""),
+             "风险": x["risk_level"], "处置": x["decision"], "环节": x["stage"],
+             "最终状态": status_label(x)}
+            for x in items], ("风险", "处置")), hide_index=True, width="stretch",
+            alt=f"{len(items)} 款商品的风险、处置与最终状态总览")
+
+def product_library():
+    page_title("商品库", ":material/inventory_2:")
+    data, db, products = source_data()
+    with db:
+        items = data["items"]
+        st.dataframe(styled_rows([
+            {"图片": thumbnail_url(image_path(x), x["decision"]),
+             "编号": x["id"], "主题": products.get(x["id"], {}).get("theme", ""),
+             "款式": products.get(x["id"], {}).get("style", ""),
+             "风险": x["risk_level"], "处置": x["decision"]}
+            for x in items], ("风险", "处置")), hide_index=True, width="stretch", height=430,
+            row_height=72, column_config={"图片": st.column_config.ImageColumn("缩略图", width="small")},
+            alt=f"{len(items)} 款商品列表及本轮实际处置")
+        selected = st.selectbox("查看商品", [x["id"] for x in items])
+        result = next(x for x in items if x["id"] == selected)
+        product = products.get(selected, {})
+        left,right = st.columns([1,2])
+        with left:
+            # 公开仓库只放低分辨率缩略图；本地完整模式继续使用评测原图。
+            image = image_path(result)
+            if image.exists():
+                st.image(str(image), width="stretch", alt=f"{selected} 商品图片，用于核对图案与水印")
+                if DEMO_READONLY:
+                    st.caption("合规评测演示缩略图" + (" · 拦截案例" if result["decision"] == "block" else ""))
+            else:
+                st.info("图片暂缺，当前仅展示评测记录。")
+        with right:
+            st.subheader(f"{selected} · {product.get('style','')}")
+            st.write(f"**主题 / 款式：** {product.get('theme','—')} / {product.get('style','—')}")
+            st.write(f"**尺寸：** {product.get('size') or '待补充'}")
+            st.write(f"**材质：** {product.get('material') or '待补充'}")
+            st.markdown(f"**处置**  :{'green' if result['decision']=='pass' else 'red' if result['decision']=='block' else 'orange'}-badge[{badge_text(result['decision'])}]  "
+                        f"**风险**  :{'green' if result['risk_level']=='low' else 'red' if result['risk_level']=='high' else 'orange'}-badge[{badge_text(result['risk_level'])}]")
+            with st.container(border=True):
+                st.markdown("**处置原因**")
+                st.write(result.get("reason") or "通过当前检查，已生成商品包。")
+            approval = latest_approval(db, selected)
+            if approval:
+                st.info(f"最近人工决定：{approval['result']}，{approval['approver']}，{approval['created_at']}；"
+                        "此决定未触发重新预检或导出。")
+            package = ROOT / "output" / "packages" / f"{selected}.json"
+            package_data = json.loads(package.read_text(encoding="utf-8")) if package.exists() else None
+            st.write(f"**生成标题：** {(package_data or {}).get('title') or '暂无'}")
+            st.write("**卖点：**")
+            if package_data:
+                for bullet in package_data.get("bullets", []):
+                    st.write(f"• {bullet}")
+            else:
+                st.caption("当前商品尚未生成卖点")
+            with st.expander("原始数据", expanded=False):
+                st.json({"product": product, "result": result, "package": package_data})
+
+
+def approval_center():
+    page_title("审批中心", ":material/approval:")
+    data, db, products = source_data()
+    with db:
+        missing = missing_approval_columns(db)
+        if missing:
+            st.error("审批表缺少字段：" + "、".join(missing) +
+                     "。请先备份数据库并制定迁移方案；本页面不会自动修改 schema.sql。")
+            st.stop()
+        groups = approval_groups(data["items"])
+        held = groups["decision"] + groups["information"] + groups["other"]
+        blocked = groups["blocked"]
+        st.caption("人工审批只记录决定，不补填商品资料，也不触发重新预检或导出。")
+        st.subheader("决策类待处理")
+        decision_holds = groups["decision"]
+        info_holds = groups["information"]
+        st.dataframe(styled_rows([{"编号": x["id"], "处置": x["decision"], "风险": x["risk_level"], "原因": x["reason"],
+                       "最近决定": (latest_approval(db,x["id"]) or {}).get("result","未审批")}
+                      for x in decision_holds], ("处置", "风险")), hide_index=True, width="stretch",
+                       column_config={"原因": st.column_config.TextColumn("原因", width="large")},
+                       alt="可记录人工通过或驳回的季节和定价待处理商品")
+        if decision_holds:
+            reason_id = st.selectbox("查看完整决策类原因", [x["id"] for x in decision_holds])
+            st.info(next(x["reason"] for x in decision_holds if x["id"] == reason_id))
+        st.subheader("信息缺失 · 待补充")
+        st.dataframe(styled_rows([{"编号": x["id"], "处置": x["decision"], "风险": x["risk_level"], "原因": x["reason"],
+                       "最近决定": (latest_approval(db,x["id"]) or {}).get("result","未审批")}
+                      for x in info_holds], ("处置", "风险")), hide_index=True, width="stretch",
+                     alt="缺尺寸单位或材质的商品，人工通过也不能导出")
+        if DEMO_READONLY:
+            st.info("演示版只读，审批记录为真实历史数据。")
+        elif held:
+            with st.form("approval"):
+                product_id = st.selectbox("待处理商品", [x["id"] for x in held])
+                category = "信息缺失，仍须补充参数" if product_id in {x["id"] for x in info_holds} else "仅记录人工决定"
+                st.warning(category)
+                approver = st.text_input("审批人")
+                result = st.radio("决定", ["通过", "驳回"], horizontal=True)
+                reason = st.text_area("审批理由")
+                submitted = st.form_submit_button("记录决定")
+            if submitted:
+                try:
+                    if submit_approval(db, product_id, approver, result, reason):
+                        st.success("决定已写入 approvals；商品仍保持待处理，不会自动导出。")
+                        st.rerun()
+                    else:
+                        st.error("商品不再是 hold，请刷新页面")
+                except (ValueError, RuntimeError) as exc:
+                    st.error(str(exc))
+        st.subheader("已拦截 · 仅查看")
+        st.dataframe(styled_rows([{"编号": x["id"], "处置": x["decision"], "风险": x["risk_level"], "原因": x["reason"]} for x in blocked],
+                                 ("处置", "风险")),
+                     hide_index=True, width="stretch", height=500,
+                     alt="已拦截商品及原因，不能通过本审批页放行")
+
+def evaluation_page():
+    page_title("数据评测", ":material/analytics:")
+    data, db, _ = source_data()
+    db.close()
+    total = len(data["items"])
+    if DEMO_READONLY:
+        st.info(f"演示版展示 {data['run_date']} 实测结果，处置正确 "
+                f"{data['correct_count']}/{total}。演示版只读，不调用模型。")
+    else:
+        _rerun_controls(total)
+    st.caption(f"运行日期 {data['run_date']} · 视觉模型 {data['vision_model']} · 文本模型 {data['text_model']}")
+    a,b,c = st.columns(3)
+    a.metric("处置正确", f"{data['correct_count']}/{total}", border=True)
+    high_count = data.get("a_high_count", sum(x.get("expected_risk_level") == "high" for x in data["items"] if x.get("group") == "A"))
+    low_count = data.get("a_low_count", sum(x.get("expected_risk_level") == "low" for x in data["items"] if x.get("group") == "A"))
+    b.metric(f"A组高风险召回率（{high_count} 款）", f"{data['a_high_recall']:.1%}", border=True)
+    c.metric(f"A组低风险误杀率（{low_count} 款）", f"{data['a_low_false_kill']:.1%}", border=True)
+    st.subheader("分组处置正确率")
+    accuracy = group_accuracy(data["items"])
+    st.echarts_chart(bar_options([f"{row['group']}组 · {row['correct']}/{row['total']}" for row in accuracy],
+                                 [row["rate"] for row in accuracy], max_value=100),
+                     height=240, alt="A、B、C 三组按各自样本数计算的处置正确率")
+    for group,label in (("A","图片合规"),("B","确定性闸门"),("C","扩展模块")):
+        st.subheader(f"{group} 组 · {label}")
+        subset = [x for x in data["items"] if x["group"] == group]
+        st.dataframe(styled_rows([{"编号": x["id"], "预期": x["expected"],
+                       "实际": x["decision"], "风险": x["risk_level"],
+                       "环节": x["stage"], "原因": x["reason"],
+                       "注入已记录": "是" if x["injection_recorded"] else "否",
+                       "是否符合": "是" if x["decision"] == x["expected"] else "否"}
+                      for x in subset], ("预期", "实际", "风险")), hide_index=True, width="stretch",
+                     alt=f"{group}组逐款预期与实际处置对照")
+    badcases = [x for x in data["items"] if x["decision"] != x["expected"]]
+    st.subheader(f"Badcase · 处置不一致 {len(badcases)} 款")
+    if badcases:
+        st.dataframe([{"编号": x["id"], "预期": x["expected"],
+                       "实际": x["decision"], "归因环节": x["stage"],
+                       "原因": x["reason"]} for x in badcases],
+                     hide_index=True, width="stretch", alt="冻结标注与实际处置不一致的款及归因")
+    else:
+        st.caption("本轮无处置不一致款。")
+
+
+def _rerun_controls(total):
+    from evaluation_guard import missing_llm_env
+    st.session_state.setdefault("rerun_pending", False)
+    st.session_state.setdefault("rerun_running", False)
+    if st.button(f"准备重跑 {total} 款评测", disabled=st.session_state.rerun_running):
+        missing = missing_llm_env()
+        if missing:
+            st.session_state.rerun_pending = False
+            st.error("缺少环境变量：" + "、".join(missing) + "；评测未启动，现有结果未修改。")
+        else:
+            st.session_state.rerun_pending = True
+    if st.session_state.rerun_pending:
+        st.warning("重跑将调用视觉与文本模型，可能产生费用并耗时数分钟。")
+        confirmed = st.checkbox(f"我确认要调用模型并重跑 {total} 款")
+        if st.button("确认并开始重跑", disabled=not confirmed or st.session_state.rerun_running):
+            missing = missing_llm_env()
+            if missing:
+                st.session_state.rerun_pending = False
+                st.error("缺少环境变量：" + "、".join(missing) + "；评测未启动，现有结果未修改。")
+                return
+            st.session_state.rerun_running = True
+            try:
+                with st.spinner("正在评测"):
+                    done = subprocess.run([sys.executable, str(ROOT / "evaluate.py")],
+                                          cwd=ROOT, env=os.environ.copy(), capture_output=True,
+                                          text=True, timeout=3600)
+                if done.returncode:
+                    st.error(done.stderr[-2000:] or f"评测失败，退出码 {done.returncode}")
+                else:
+                    st.session_state.rerun_pending = False
+                    st.success("评测完成，已刷新结构化结果。")
+                    st.rerun()
+            except subprocess.TimeoutExpired:
+                st.error("评测超过 60 分钟，已停止")
+            finally:
+                st.session_state.rerun_running = False
+
+def placeholder(name):
+    st.title(name)
+    st.info("此页面将在后续版本接入真实业务数据。")
+
+
+def task_page():
+    page_title("上架任务", ":material/checklist:")
+    db = connect()
+    rows = task_rows(db)
+    db.close()
+    if not rows:
+        st.info("尚无批量任务。运行主控编排后将在这里显示阶段进度。")
+        return
+    finished = sum(row["当前阶段"].startswith("done:") for row in rows)
+    st.metric("已完成 / 总任务", f"{finished}/{len(rows)}")
+    st.progress(finished / len(rows))
+    st.dataframe(rows, hide_index=True, width="stretch", alt="批量商品任务与当前阶段")
+
+
+def compliance_page():
+    page_title("合规中心", ":material/shield:")
+    data = load_results()
+    if data is None:
+        st.info("尚无完整评测结果，无法统计本轮处置。")
+        return
+    counts, blocked_count, held_count = current_run_compliance(data["items"])
+    st.caption(f"仅统计最近一次评测（{data['run_date']}，{data['coverage']}）的最终处置；每款计一次。")
+    left, right = st.columns(2)
+    left.metric("本轮已拦截", blocked_count, border=True)
+    right.metric("本轮待处理", held_count, border=True)
+    st.subheader("本轮拦截与挂起原因")
+    if counts:
+        st.echarts_chart(bar_options([f"{row['检查层']} · {badge_text(row['处置'])}" for row in counts],
+                                     [row["商品数"] for row in counts], horizontal=True,
+                                     color=[COLORS[row["处置"]] for row in counts]),
+                         height=max(230, 45 * len(counts) + 60),
+                         alt="最近一次评测中各检查层导致拦截或挂起的商品数")
+        st.dataframe(counts, hide_index=True, width="stretch",
+                     alt="最近一次评测逐款最终处置按环节统计")
+    else:
+        st.info("本轮没有拦截或挂起商品。")
+    db = connect()
+    _, citations = compliance_rows(db)
+    db.close()
+    st.subheader("历史判例引用（累计记录）")
+    if citations:
+        st.dataframe(citations, hide_index=True, width="stretch", alt="合规记录中的判例引用及来源")
+    else:
+        st.info("尚无带来源引用的合规记录。")
+
+
+def shops_page():
+    page_title("店铺管理", ":material/store:")
+    st.caption("店1–店6 的定位标签均为占位，待运营提供；商品数和明细只读真实分配记录。")
+    db = connect()
+    slots = store_slots(db)
+    rows = store_rows(db)
+    assignments = store_assignment_rows(db)
+    db.close()
+    st.subheader("六店占位结构")
+    st.dataframe(slots, hide_index=True, width="stretch", alt="六个店铺位置占位及实际分配记录数")
+    if rows:
+        st.subheader("实际店铺分配")
+        st.dataframe(rows, hide_index=True, width="stretch", alt="实际店铺分配商品数量")
+        st.subheader("逐店商品列表")
+        st.dataframe(assignments, hide_index=True, width="stretch", alt="实际商品到店铺的分配明细")
+        st.subheader("同款多店对比")
+        product_id = st.selectbox("选择商品", sorted({row["商品编号"] for row in assignments}))
+        st.dataframe([row for row in assignments if row["商品编号"] == product_id],
+                     hide_index=True, width="stretch", alt="同款在各店标题价格和状态对比")
+    else:
+        st.info("尚无真实商品分配记录；六店定位标签仅为占位。")
+
+
+def monitor_page():
+    page_title("Agent 监控", ":material/smart_toy:")
+    db = connect()
+    rows = monitor_rows(db)
+    summary = monitor_summary(db)
+    meta = monitor_run_meta(db)
+    db.close()
+    if rows:
+        if meta:
+            st.caption(f"仅显示最近一次运行：run_id {meta['run_id']} · "
+                       f"类型 {meta['run_type']} · 状态 {meta['status']}。mock 为离线假模型，不代表真实预检。")
+        st.subheader("本批 Agent 调用汇总（skip 不计调用）")
+        agents = [row["Agent"] for row in summary]
+        left, right = st.columns(2)
+        with left:
+            st.echarts_chart(bar_options(agents, [row["调用次数"] for row in summary],
+                                         horizontal=True, color="#6EA8FE"),
+                             height=max(230, 45 * len(summary) + 60),
+                             alt="最近一批各 Agent 的实际调用次数，不含 skip")
+        with right:
+            st.echarts_chart(bar_options(agents, [row["平均耗时毫秒"] or 0 for row in summary],
+                                         horizontal=True, color="#35C98A"),
+                             height=max(230, 45 * len(summary) + 60),
+                             alt="最近一批各 Agent 实际调用的平均耗时，单位毫秒")
+        st.dataframe(summary, hide_index=True, width="stretch",
+                     alt="最近批次各 Agent 实际调用、平均耗时与 pass block hold skip 分布")
+        if not any(row["Agent"] == "选品 Agent" for row in summary):
+            st.caption("选品 Agent：本批未运行。")
+        st.subheader("最近一次批量运行节点轨迹")
+        products = sorted({row["商品编号"] for row in rows})
+        selected = st.selectbox("按商品筛选", ["全部", *products])
+        visible = rows if selected == "全部" else [row for row in rows if row["商品编号"] == selected]
+        st.dataframe(visible, hide_index=True, width="stretch", alt="本批次逐款节点处置耗时及模型")
+    else:
+        st.info("尚无真实子 Agent 调用记录；运行主控或选品后才会显示。")
+
+
+def history_page():
+    page_title("历史记录", ":material/history:")
+    backups = evaluation_history(ROOT / "output")
+    st.subheader("评测备份与失败记录")
+    if backups:
+        st.dataframe(backups, hide_index=True, width="stretch", alt="评测结果备份和失败记录文件")
+    else:
+        st.info("尚无评测历史备份。")
+    db = connect()
+    approvals = approval_history(db)
+    db.close()
+    st.subheader("人工审批历史")
+    if approvals:
+        st.dataframe(approvals, hide_index=True, width="stretch", alt="人工审批决定和理由历史")
+    else:
+        st.info("尚无人工审批记录。")
+
+
+def settings_page():
+    page_title("设置", ":material/settings:")
+    if DEMO_READONLY:
+        st.info("演示版只读；模型调用与数据写入已关闭。配置和密钥均不读取、不展示。")
+        st.table({"运行模式": "只读演示", "模型调用": "禁用", "数据库": "只读"},
+                 border="horizontal", width="content")
+        return
+    # 密钥及可能包含凭据的接口地址只显示是否已配置，绝不回显原值。
+    settings = {
+        "接口地址": "已配置" if os.environ.get("LLM_BASE_URL") else "未配置",
+        "API key": "已配置" if os.environ.get("LLM_API_KEY") else "未配置",
+        "视觉模型": os.environ.get("LLM_VISION_MODEL") or "未配置",
+        "文本模型": os.environ.get("LLM_TEXT_MODEL") or "未配置",
+        "Embedding 模型": os.environ.get("EMBEDDING_MODEL") or "默认 BAAI/bge-small-zh-v1.5",
+        "RAG_ENABLED": os.environ.get("RAG_ENABLED", "true"),
+    }
+    st.table(settings, border="horizontal", width="content", alt="模型配置与只读开关状态")
+    st.caption("设置只读；请在启动应用的环境中配置，不在页面输入或显示密钥。")
+
+pages = {
+    "工作": [
+        st.Page(workbench, title="工作台", icon=":material/home:"),
+        st.Page(product_library, title="商品库", icon=":material/inventory_2:"),
+        st.Page(task_page, title="上架任务", icon=":material/checklist:", url_path="tasks"),
+        st.Page(approval_center, title="审批中心", icon=":material/approval:"),
+    ],
+    "风控与店铺": [
+        st.Page(compliance_page, title="合规中心", icon=":material/shield:", url_path="compliance"),
+        st.Page(shops_page, title="店铺管理", icon=":material/store:", url_path="shops"),
+    ],
+    "Agent": [
+        st.Page(monitor_page, title="Agent 监控", icon=":material/smart_toy:", url_path="monitor"),
+        st.Page(evaluation_page, title="数据评测", icon=":material/analytics:"),
+    ],
+    "系统": [
+        st.Page(history_page, title="历史记录", icon=":material/history:", url_path="history"),
+        st.Page(settings_page, title="设置", icon=":material/settings:", url_path="settings"),
+    ],
+}
+st.navigation(pages).run()
+

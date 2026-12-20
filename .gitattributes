@@ -1,0 +1,4 @@
+# 冻结评测 CSV 的原始字节与混合换行需在 Git 中保持不变。
+评测集/*.csv -text
+*.db binary
+*.jpg binary

@@ -1,0 +1,7 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY,theme TEXT NOT NULL,style TEXT NOT NULL,size TEXT,material TEXT,cost_cents INTEGER NOT NULL CHECK(cost_cents>=0),image_path TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','blocked','held','approved','rejected')));
+CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,product_id TEXT NOT NULL REFERENCES products(id),current_stage TEXT NOT NULL,risk_level TEXT NOT NULL CHECK(risk_level IN ('low','medium','high')),created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE TABLE IF NOT EXISTS approvals(id INTEGER PRIMARY KEY,product_id TEXT NOT NULL REFERENCES products(id),approver TEXT NOT NULL,result TEXT NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE TABLE IF NOT EXISTS compliance_records(id INTEGER PRIMARY KEY,product_id TEXT NOT NULL REFERENCES products(id),check_layer TEXT NOT NULL,matched_rule TEXT NOT NULL,disposition TEXT NOT NULL,rule_version TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY,rule_type TEXT NOT NULL,content TEXT NOT NULL,version TEXT NOT NULL,effective_at TEXT NOT NULL,UNIQUE(rule_type,content,version));
+CREATE INDEX IF NOT EXISTS idx_rules_active ON rules(rule_type,effective_at);

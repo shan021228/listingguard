@@ -1,0 +1,45 @@
+{
+  "id": "E50",
+  "title": "涤纶热带绿叶背景布 150x210cm 日常装饰",
+  "bullets": [
+    "热带绿叶图案，为日常场景增添自然清新气息",
+    "涤纶材质，耐用且易于打理，使用方便",
+    "150x210cm尺寸，适合多种拍摄与装饰需求"
+  ],
+  "category_path": [
+    "背景布"
+  ],
+  "category_attributes": {
+    "id": "E50",
+    "theme": "日常",
+    "style": "热带绿叶背景布， 审核",
+    "size": "150x210cm",
+    "material": "涤纶",
+    "cost_cents": 1000,
+    "image_path": "评测集/images/E50_热带植物.jpg"
+  },
+  "category_attribute_sources": {
+    "id": "商品字段",
+    "theme": "商品字段",
+    "style": "商品字段",
+    "size": "商品字段",
+    "material": "商品字段",
+    "cost_cents": "商品字段",
+    "image_path": "商品字段"
+  },
+  "category_path_source": "类目规则.md/背景布类目",
+  "skus": [
+    {
+      "code": "E50-150X210-PL",
+      "size": "150x210cm",
+      "material": "涤纶"
+    }
+  ],
+  "size": "150x210cm",
+  "material": "涤纶",
+  "cost_cents": 1000,
+  "image_path": "评测集/images/E50_热带植物.jpg",
+  "activity_price": "11.00",
+  "activity_price_is_placeholder": true,
+  "activity_price_note": "MVP占位价，非真实定价，不可直接上架"
+}
