@@ -1,5 +1,6 @@
 """主题背景布上新 Agent 工作台；统一消费 results.json 与 SQLite。"""
 from pathlib import Path
+from html import escape
 import json
 import os
 import sqlite3
@@ -27,22 +28,14 @@ DEMO_READONLY = is_demo_readonly()
 
 st.set_page_config(page_title="ListingGuard · 上新智审", page_icon=":material/verified_user:", layout="wide")
 
-# 只影响工作台视觉；使用主题变量避免浅色/深色模式出现白底白字。
-st.markdown("""<style>
-html, body, [data-testid="stApp"] {font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;}
-[data-testid="stSidebar"] {background: #111827; color: #F9FAFB;}
-[data-testid="stSidebar"] * {color: #F9FAFB;}
-[data-testid="stMetric"] {border-radius: 12px; padding: 20px; background: #1F2937; color: #F9FAFB; border: 1px solid #374151; box-shadow: 0 3px 14px rgba(0,0,0,.12);}
-[data-testid="stMetric"] * {color: #F9FAFB;}
-[data-testid="stMetricValue"] {font-variant-numeric: tabular-nums; font-weight: 750;}
-[data-testid="stMainBlockContainer"] h1 {letter-spacing: -.035em;}
-[data-testid="stDataFrame"] {border-radius: 12px; overflow: hidden;}
-</style>""", unsafe_allow_html=True)
+# CSS 独立放置，页面只读时也只注入样式，不执行脚本。
+st.markdown("<style>" + (ROOT / "glass.css").read_text(encoding="utf-8") + "</style>",
+            unsafe_allow_html=True)
 
 
 def page_title(label, icon):
     st.title(label, icon=icon)
-    st.caption("LISTINGGUARD  /  上新智审工作台")
+    st.markdown('<div class="lg-brand">ListingGuard / 上新智审</div>', unsafe_allow_html=True)
 
 
 def image_path(result):
@@ -50,8 +43,14 @@ def image_path(result):
 
 
 def status_card(label, count, total, icon, color):
-    st.metric(label, count, border=True)
-    st.caption(f":material/{icon}: :{color}[占本轮 {count / total:.0%}]")
+    accent = {"orange": "#fbbf24", "red": "#f87171", "green": "#4ade80"}[color]
+    ratio = count / total if total else 0
+    st.markdown(
+        f'<div class="lg-kpi" style="--lg-accent:{accent}">'
+        f'<div class="lg-kpi-label">{escape(label)}</div>'
+        f'<div class="lg-kpi-number" style="--lg-target:{count}">{count}</div>'
+        f'<div class="lg-kpi-note">● 占本轮 {ratio:.0%}</div></div>',
+        unsafe_allow_html=True)
 
 
 def connect():
@@ -87,8 +86,6 @@ def latest_approval(db, product_id):
 def workbench():
     page_title("工作台", ":material/dashboard:")
     data, db, products = source_data()
-    st.info(f"ListingGuard 上新智审演示：点商品库看拦截案例，点数据评测看 {data['coverage']} 实测，"
-            "点审批中心看分级处理。公开版首次打开如遇休眠，请稍等加载。")
     with db:
         items = data["items"]
         counts = count_statuses(items)
@@ -100,17 +97,19 @@ def workbench():
         with c:
             status_card("已导出", counts["exported"], len(items), "check_circle", "green")
         st.caption(f"评测日期 {data['run_date']} · 覆盖 {data['coverage']} · 处置正确 {data['correct_count']}/{len(items)}")
-        left, right = st.columns(2)
+        left, right = st.columns([1.13, .87])
         with left:
             st.subheader("处置分布")
-            st.altair_chart(donut_chart(items), height=300, width="stretch",
-                            alt=f"本轮已导出 {counts['exported']}、已拦截 {counts['blocked']}、待处理 {counts['held']} 款")
+            with st.container(key="chart_decisions"):
+                st.altair_chart(donut_chart(items), height=300, width="stretch",
+                                alt=f"本轮已导出 {counts['exported']}、已拦截 {counts['blocked']}、待处理 {counts['held']} 款")
         with right:
             st.subheader("主题分布")
             themes = theme_counts(items, products)
-            st.altair_chart(bar_chart([{"主题": theme, "商品数": count} for theme, count in themes.items()],
-                                      label="主题", value="商品数"), height=300, width="stretch",
-                            alt="本轮商品按主题划分的数量")
+            with st.container(key="chart_themes"):
+                st.altair_chart(bar_chart([{"主题": theme, "商品数": count} for theme, count in themes.items()],
+                                          label="主题", value="商品数"), height=300, width="stretch",
+                                alt="本轮商品按主题划分的数量")
         st.subheader(f"{len(items)} 款状态总览")
         st.dataframe(styled_rows([
             {"编号": x["id"], "主题": products.get(x["id"], {}).get("theme", ""),
@@ -119,20 +118,71 @@ def workbench():
             for x in items], ("风险", "处置")), hide_index=True, width="stretch",
             alt=f"{len(items)} 款商品的风险、处置与最终状态总览")
 
+@st.dialog("商品详情", width="large")
+def product_dialog(item, product):
+    """商品墙点击后展示只读快照；页面下方仍保留完整详情。"""
+    image = image_path(item)
+    left, right = st.columns([1, 1.4])
+    with left:
+        if image.exists():
+            st.image(str(image), width="stretch", alt=f"{item['id']} 合规演示缩略图")
+        else:
+            st.caption("图片暂缺")
+        if item["decision"] == "block":
+            st.caption("拦截案例 · 合规评测演示缩略图")
+    with right:
+        st.subheader(f"{item['id']} · {product.get('theme') or '未填主题'}")
+        st.markdown(f"{badge_text(item['decision'])} · {badge_text(item['risk_level'])}")
+        st.write(f"**款式：** {product.get('style') or '—'}")
+        st.write(f"**尺寸：** {product.get('size') or '待补充'}")
+        st.write(f"**材质：** {product.get('material') or '待补充'}")
+        st.write(f"**处置原因：** {item.get('reason') or '通过当前检查，已生成商品包。'}")
+        package = ROOT / "output" / "packages" / f"{item['id']}.json"
+        if package.exists():
+            package_data = json.loads(package.read_text(encoding="utf-8"))
+            st.write(f"**生成标题：** {package_data.get('title') or '暂无'}")
+            for bullet in package_data.get("bullets", []):
+                st.write(f"• {bullet}")
+
+
 def product_library():
     page_title("商品库", ":material/inventory_2:")
     data, db, products = source_data()
     with db:
         items = data["items"]
-        st.dataframe(styled_rows([
-            {"图片": thumbnail_url(image_path(x)),
-             "编号": x["id"], "主题": products.get(x["id"], {}).get("theme", ""),
-             "款式": products.get(x["id"], {}).get("style", ""),
-             "风险": x["risk_level"], "处置": x["decision"]}
-            for x in items], ("风险", "处置")), hide_index=True, width="stretch", height=430,
-            row_height=72, column_config={"图片": st.column_config.ImageColumn("缩略图", width="small")},
-            alt=f"{len(items)} 款商品列表及本轮实际处置")
-        selected = st.selectbox("查看商品", [x["id"] for x in items])
+        status_filter = st.segmented_control("处置筛选", ["全部", "已导出", "已拦截", "待处理"], default="全部")
+        filter_values = {"全部": None, "已导出": "pass", "已拦截": "block", "待处理": "hold"}
+        visible = [x for x in items if filter_values[status_filter] in (None, x["decision"])]
+        st.caption(f"当前显示 {len(visible)} / {len(items)} 款")
+        columns = st.columns(4)
+        for index, item in enumerate(visible):
+            product = products.get(item["id"], {})
+            with columns[index % 4]:
+                with st.container(key=f"product_{item['decision']}_{item['id']}"):
+                    image = image_path(item)
+                    if image.exists():
+                        st.image(str(image), width="stretch", alt=f"{item['id']} {product.get('theme','')} 合规演示缩略图")
+                    else:
+                        st.caption("图片暂缺")
+                    st.markdown(f"**{escape(item['id'])}** · {escape(product.get('theme') or '未填主题')}")
+                    st.caption(badge_text(item["decision"]) + (" · 拦截案例" if item["decision"] == "block" else ""))
+                    if st.button("查看详情", key=f"open_{item['id']}", help=item.get("reason") or "查看该款完整处置记录"):
+                        st.session_state["selected_product"] = item["id"]
+                        st.session_state["detail_select"] = item["id"]
+                        product_dialog(item, product)
+        with st.expander("可排序明细表", expanded=False):
+            st.dataframe(styled_rows([
+                {"图片": thumbnail_url(image_path(x)), "编号": x["id"],
+                 "主题": products.get(x["id"], {}).get("theme", ""),
+                 "款式": products.get(x["id"], {}).get("style", ""),
+                 "风险": x["risk_level"], "处置": x["decision"]}
+                for x in visible], ("风险", "处置")), hide_index=True, width="stretch", height=430,
+                row_height=72, column_config={"图片": st.column_config.ImageColumn("缩略图", width="small")},
+                alt=f"当前筛选的 {len(visible)} 款商品列表及本轮实际处置")
+        selected = st.session_state.get("selected_product") or (visible[0]["id"] if visible else items[0]["id"])
+        selected = st.selectbox("商品详情", [x["id"] for x in items],
+                                index=[x["id"] for x in items].index(selected), key="detail_select")
+        st.session_state["selected_product"] = selected
         result = next(x for x in items if x["id"] == selected)
         product = products.get(selected, {})
         left,right = st.columns([1,2])
@@ -233,8 +283,7 @@ def evaluation_page():
     db.close()
     total = len(data["items"])
     if DEMO_READONLY:
-        st.info(f"演示版展示 {data['run_date']} 实测结果，处置正确 "
-                f"{data['correct_count']}/{total}。演示版只读，不调用模型。")
+        st.caption(f"只读实测快照 · {data['run_date']} · 处置正确 {data['correct_count']}/{total}")
     else:
         _rerun_controls(total)
     st.caption(f"运行日期 {data['run_date']} · 视觉模型 {data['vision_model']} · 文本模型 {data['text_model']}")
