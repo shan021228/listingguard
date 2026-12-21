@@ -4,18 +4,21 @@ interface Props {
   blocked: number;
   exported: number;
   held: number;
+  published?: number;
   size?: number;
   centerLabel?: string;
 }
 
-export function Donut({ blocked, exported, held, size = 148, centerLabel = "本批款数" }: Props) {
+export function Donut({ blocked, exported, held, published = 0, size = 148, centerLabel = "本批款数" }: Props) {
   const [hover, setHover] = useState<string | null>(null);
-  const total = Math.max(1, blocked + exported + held);
+  const sum = blocked + exported + published + held;
+  const total = Math.max(1, sum);
   const r = 64;
   const c = 2 * Math.PI * r;
   const segs = [
     { key: "block", val: blocked, color: "#e03a2f" },
     { key: "pass", val: exported, color: "#1d9e57" },
+    ...(published > 0 ? [{ key: "published", val: published, color: "#5b5bd6" }] : []),
     { key: "hold", val: held, color: "#e8a33d" },
   ];
   let offset = 0;
@@ -48,7 +51,7 @@ export function Donut({ blocked, exported, held, size = 148, centerLabel = "本�
         })}
       </svg>
       <div className="donut-center">
-        <b>{blocked + exported + held}</b>
+        <b>{sum}</b>
         <span>{centerLabel}</span>
       </div>
     </div>

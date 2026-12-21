@@ -15,7 +15,7 @@ interface ChatMsg {
 interface Props {
   items: ProductItem[];
   shops: ShopCard[];
-  counts: { exported: number; blocked: number; held: number };
+  counts: { exported: number; published?: number; blocked: number; held: number };
   hasDecisions: boolean;
   onApprove: (id: string, result: "通过" | "驳回") => void;
   onResetApprovals: () => void;
@@ -55,8 +55,9 @@ export function WorkbenchPage({
   const [pipeFilter, setPipeFilter] = useState<string | null>(null);
   const [todayFilter, setTodayFilter] = useState<"pass" | "block" | "hold" | null>(null);
 
+  const published = counts.published ?? 0;
   const total = items.length;
-  const doneCount = counts.exported + counts.blocked;
+  const doneCount = counts.exported + published + counts.blocked;
   const progPct = total ? (100 * doneCount) / total : 0;
   const heldItems = items.filter((i) => i.decision === "hold");
   const allocatedTotal = shops.reduce((acc, s) => acc + s.allocated, 0);
@@ -618,14 +619,15 @@ export function WorkbenchPage({
             />
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginTop: 18, paddingTop: 18, borderTop: "1px solid var(--line-soft)" }}>
-            <Donut blocked={counts.blocked} exported={counts.exported} held={counts.held} />
+            <Donut blocked={counts.blocked} exported={counts.exported} published={published} held={counts.held} />
             <div style={{ flex: 1, minWidth: 160, display: "grid", gap: 4 }}>
               {[
                 { key: "block" as const, label: "已拦截", val: counts.blocked, color: "#e03a2f" },
                 { key: "pass" as const, label: "待上架", val: counts.exported, color: "#1d9e57" },
+                ...(published > 0 ? [{ key: "pass" as const, label: "已上架", val: published, color: "#5b5bd6" }] : []),
                 { key: "hold" as const, label: "待人工", val: counts.held, color: "#e8a33d" },
               ].map((row) => (
-                <button key={row.key} className="legend-btn" onClick={() => onJumpFilter(row.key)}>
+                <button key={row.label} className="legend-btn" onClick={() => onJumpFilter(row.key)}>
                   <i style={{ width: 10, height: 10, borderRadius: 3, background: row.color, display: "inline-block" }} />
                   <span>{row.label}</span>
                   <b style={{ marginLeft: "auto", fontFamily: "var(--num)" }}>{row.val}</b>
