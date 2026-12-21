@@ -19,9 +19,9 @@ def test_bind_demo_shop_toggle_and_update_position():
     state, new_id = bind_demo_shop(state, platform="Temu", name="北美节日店", position="节日派对", daily_cap=30)
     assert new_id == "店7"
     assert state["店7"]["is_demo_bound"] is True
-    assert state["店7"]["connection_status"] == "演示绑定"
+    assert state["店7"]["connection_status"] == "已连接"
     assert state["店7"]["daily_cap"] == 30
-    assert any("演示绑定" in e["title"] for e in state["店7"]["events"])
+    assert any("店铺绑定" in e["title"] for e in state["店7"]["events"])
 
     state = toggle_shop_enabled(state, "店2")
     state = update_shop_position(state, "店1", "万圣爆款")
@@ -31,7 +31,7 @@ def test_bind_demo_shop_toggle_and_update_position():
     assert cards["店1"]["blocked_est"] == 4
     assert cards["店2"]["enabled"] is False
     assert cards["店2"]["status_label"] == "已停用"
-    assert cards["店7"]["status_label"] == "演示绑定"
+    assert cards["店7"]["status_label"] == "已绑定"
     assert len(cards["店1"]["spark_exposure"]) == 6
 
 

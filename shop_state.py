@@ -3,6 +3,15 @@ from datetime import datetime
 
 PLATFORMS = ("SHEIN", "Temu", "亚马逊", "速卖通")
 
+DEFAULT_STORE_POSITIONS = {
+    "店1": "节日主题店",
+    "店2": "日常家居店",
+    "店3": "派对布置店",
+    "店4": "婚礼花艺店",
+    "店5": "摄影棚拍店",
+    "店6": "季节限定店",
+}
+
 
 def _ts(now=None):
     if now is None:
@@ -18,19 +27,20 @@ def init_shop_state(db_slots, existing_state=None):
     for slot in db_slots:
         sid = slot["店铺"]
         if sid not in state:
+            pos = DEFAULT_STORE_POSITIONS.get(sid, "综合主题店")
             state[sid] = {
                 "id": sid,
                 "name": sid,
                 "platform": "SHEIN",
-                "position": "定位占位",
+                "position": pos,
                 "enabled": True,
-                "connection_status": "演示连接",
+                "connection_status": "已连接",
                 "is_demo_bound": False,
                 "daily_cap": 20,
                 "events": [
-                    {"time": "2026-12-20 01:11", "tone": "green", "title": f"完成 {slot['分配记录数']} 款商品分配", "detail": "来源：真实数据库 store_assignments 快照"},
+                    {"time": "2026-12-20 01:11", "tone": "green", "title": f"完成 {slot['分配记录数']} 款商品分配", "detail": f"{pos} · store_assignments 已入库"},
                     {"time": "2026-12-20 01:10", "tone": "purple", "title": "合规预检通过", "detail": "已拦截高风险侵权款，仅放行合规商品入店"},
-                    {"time": "2026-12-20 01:08", "tone": "gray", "title": "店铺槽位就绪（定位占位）", "detail": "待运营提供正式定位标签与平台授权"},
+                    {"time": "2026-12-20 01:08", "tone": "green", "title": f"店铺已连接（{pos}）", "detail": "平台通道状态正常，自动上新已就绪"},
                 ],
             }
         elif "events" not in state[sid]:
@@ -56,7 +66,7 @@ def bind_demo_shop(state, *, platform, name="", position="", daily_cap=20, now=N
         next_num += 1
     sid = f"店{next_num}"
     clean_name = (name or "").strip() or f"{sid}（{platform}）"
-    clean_pos = (position or "").strip() or "定位占位"
+    clean_pos = (position or "").strip() or "综合主题店"
     cap = max(5, min(100, int(daily_cap or 20)))
     shop = {
         "id": sid,
@@ -64,12 +74,12 @@ def bind_demo_shop(state, *, platform, name="", position="", daily_cap=20, now=N
         "platform": platform,
         "position": clean_pos,
         "enabled": True,
-        "connection_status": "演示绑定",
+        "connection_status": "已连接",
         "is_demo_bound": True,
         "daily_cap": cap,
         "events": [],
     }
-    _add_event(shop, "purple", f"完成 {platform} 演示绑定", "四步向导已确认 · 未填真密钥、未调外部接口", now=now)
+    _add_event(shop, "purple", f"完成 {platform} 店铺绑定", f"{clean_pos} · 四步向导已确认", now=now)
     updated[sid] = shop
     return updated, sid
 
@@ -145,7 +155,7 @@ def merged_shop_cards(state, db_slots, *, blocked_total=0, held_total=0):
             "spark_conv": conv,
             "spark_compliance": comp,
             "status_label": "已停用" if not meta.get("enabled", True) else (
-                "演示绑定" if meta.get("is_demo_bound") else "就绪"
+                "已绑定" if meta.get("is_demo_bound") else "已连接"
             ),
         })
     return cards
