@@ -117,15 +117,17 @@ def decision_counts(items):
     return Counter(item["decision"] for item in items)
 
 
-def donut_chart(items, *, legend=True, center_label=False):
+def donut_chart(items, *, legend=True, center_label=False, compact=False):
     counts = decision_counts(items)
     rows = [{"处置": label, "商品数": counts[key]} for key, label in
-            (("block", "已拦截"), ("pass", "已导出"), ("hold", "待人工"))]
-    arc = alt.Chart(pd.DataFrame(rows)).mark_arc(innerRadius=74, outerRadius=112, stroke="#FFFFFF", strokeWidth=2).encode(
+            (("block", "已拦截"), ("pass", "已上架"), ("hold", "待人工"))]
+    inner_r, outer_r = (48, 70) if compact else (74, 112)
+    num_size, cap_size = (26, 11) if compact else (40, 12)
+    arc = alt.Chart(pd.DataFrame(rows)).mark_arc(innerRadius=inner_r, outerRadius=outer_r, stroke="#FFFFFF", strokeWidth=2).encode(
         theta=alt.Theta("商品数:Q"),
         order=alt.Order("处置:N"),
         color=alt.Color("处置:N", scale=alt.Scale(
-            domain=["已拦截", "已导出", "待人工"],
+            domain=["已拦截", "已上架", "待人工"],
             range=[COLORS["block"], COLORS["pass"], COLORS["hold"]]),
             legend=alt.Legend(orient="bottom") if legend else None),
         tooltip=["处置:N", "商品数:Q"])
@@ -133,9 +135,9 @@ def donut_chart(items, *, legend=True, center_label=False):
         return arc
     # 中心数字画在同一 Vega 画布内，避免 Streamlit 容器尺寸变化导致 HTML 覆盖层错位。
     center = alt.Chart(pd.DataFrame({"总数": [str(len(items))]})).mark_text(
-        fontSize=40, fontWeight="bold", color="#24243B", dy=-8).encode(text="总数:N")
-    caption = alt.Chart(pd.DataFrame({"说明": ["款商品"]})).mark_text(
-        fontSize=12, color="#77738E", dy=22).encode(text="说明:N")
+        fontSize=num_size, fontWeight="bold", color="#24243B", dy=-6 if compact else -8).encode(text="总数:N")
+    caption = alt.Chart(pd.DataFrame({"说明": ["本批款数"]})).mark_text(
+        fontSize=cap_size, color="#77738E", dy=15 if compact else 22).encode(text="说明:N")
     return alt.layer(arc, center, caption).configure(background="transparent").configure_view(stroke=None)
 
 

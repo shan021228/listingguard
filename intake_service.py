@@ -496,11 +496,15 @@ def check_upload_rules(title, material, size):
     return "pass", "low", "规则闸门演示通过（未调用模型）"
 
 
-def create_sourcing_tasks(selected_candidates, *, existing_tasks=None, now=None):
-    """勾选或对话确认候选后，生成进入审核流水线的会话任务。"""
+ALL_STORES = ("店1", "店2", "店3", "店4", "店5", "店6")
+
+
+def create_sourcing_tasks(selected_candidates, *, existing_tasks=None, stores=None, now=None):
+    """勾选或对话确认候选后，生成进入审核流水线的会话任务（支持单店/多选/全部6店）。"""
     tasks = list(existing_tasks or [])
     created_ids = []
     ts = _timestamp(now)
+    assigned_stores = list(stores) if stores else list(ALL_STORES)
     for cand in selected_candidates:
         tid = _next_task_id(tasks)
         tasks.append({
@@ -512,6 +516,7 @@ def create_sourcing_tasks(selected_candidates, *, existing_tasks=None, now=None)
             "size": cand.get("size", ""),
             "price_yuan": cand.get("price_yuan"),
             "score": cand.get("score"),
+            "stores": assigned_stores,
             "current_stage": "合规预检",
             "human_node": STAGE_HUMAN_NODE["合规预检"],
             "risk": "low",
@@ -525,12 +530,13 @@ def create_sourcing_tasks(selected_candidates, *, existing_tasks=None, now=None)
 
 
 def create_upload_task(*, title, material, size, filename="", theme="日常",
-                       readonly=True, existing_tasks=None, now=None):
+                       stores=None, readonly=True, existing_tasks=None, now=None):
     tasks = list(existing_tasks or [])
     tid = _next_task_id(tasks)
     decision, risk, note = check_upload_rules(title, material, size)
     if not readonly:
         note = ("待视觉预检（本地真实模型）" if decision == "pass" else note + " · 待视觉预检")
+    assigned_stores = list(stores) if stores else list(ALL_STORES)
     tasks.append({
         "id": tid,
         "source": "上传设计",
@@ -540,6 +546,7 @@ def create_upload_task(*, title, material, size, filename="", theme="日常",
         "size": (size or "").strip(),
         "price_yuan": None,
         "score": None,
+        "stores": assigned_stores,
         "current_stage": "合规预检",
         "human_node": STAGE_HUMAN_NODE["合规预检"],
         "risk": risk,

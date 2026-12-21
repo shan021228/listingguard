@@ -24,9 +24,10 @@ from dashboard_visuals import (styled_rows, thumbnail_url, donut_chart,
                                bar_chart, compliance_chart, group_accuracy,
                                badge_text, risk_badge, stage_label,
                                format_task_stage)
-from intake_service import (PIPELINE_STAGES, advance_intake_task,
-                            create_sourcing_tasks, format_extracted_fields,
-                            handle_intake_message, intake_stage_badge)
+from intake_service import (ALL_STORES, PIPELINE_STAGES, advance_intake_task,
+                            create_sourcing_tasks, create_upload_task,
+                            format_extracted_fields, handle_intake_message,
+                            intake_stage_badge)
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "output" / "products.db"
@@ -82,6 +83,13 @@ def demo_decisions():
     return st.session_state["demo_approvals"]
 
 
+def latest_approval(db, product_id):
+    row = db.execute(
+        "SELECT approver,result,reason,created_at FROM approvals WHERE product_id=? "
+        "ORDER BY id DESC LIMIT 1", (product_id,)).fetchone()
+    return dict(row) if row else None
+
+
 def effective_items(raw_items):
     """公开演示版叠加 session_state 会话审批；本地完整版严格返回原始数据。"""
     if DEMO_READONLY:
@@ -94,291 +102,376 @@ def intake_tasks():
     return st.session_state["intake_tasks"]
 
 
+def _store_picker(key_prefix):
+    """单店 / 多选 / 全部 6 店选择器。"""
+    p_l, p_r = st.columns([3.8, 1.0], vertical_alignment="center")
+    default_stores = st.session_state.get(f"{key_prefix}_stores") or list(ALL_STORES)
+    picked = p_l.multiselect(
+        "上架店铺",
+        options=list(ALL_STORES),
+        default=default_stores,
+        key=f"{key_prefix}_stores",
+        placeholder="选择目标店铺（单店 / 多选 / 全部6店）",
+    )
+    if p_r.button("全部6店", key=f"{key_prefix}_all_stores", width="stretch"):
+        st.session_state[f"{key_prefix}_stores"] = list(ALL_STORES)
+        st.rerun()
+    return picked or list(ALL_STORES)
+
+
 def _intake_entry_card():
-    """工作台顶部对话式「上新入口」：自然语言需求 → 候选卡 → 确认入选 / 否定重搜。"""
+    """首屏放大对话上新入口：对话找品 / 上传设计（可选单店/多选/全部6店）。"""
     tasks = intake_tasks()
     st.session_state.setdefault("intake_chat", {"messages": []})
     chat_state = st.session_state["intake_chat"]
     messages = chat_state.get("messages", [])
 
     with st.container(key="intake_card", border=False):
-        head_col, clear_col = st.columns([4.2, 0.9], vertical_alignment="center")
+        head_col, mode_col, clear_col = st.columns([2.6, 1.4, 0.85], vertical_alignment="center")
         with head_col:
             count_tag = (
-                f'<span class="lg-pill lg-pill-purple">已入列 {len(tasks)}</span>'
+                f' <span class="lg-pill lg-pill-purple">新任务 {len(tasks)}</span>'
                 if tasks else ""
             )
             st.markdown(
-                f'<div class="lg-intake-head">'
-                f'<span class="lg-intake-title">上新入口</span>'
-                f'<div class="lg-intake-tags">'
-                f'<span class="lg-pill lg-pill-yellow">演示候选数据</span>'
-                f'<span class="lg-pill lg-pill-gray">选品确认</span>'
-                f'<span class="lg-pill lg-pill-gray">定价确认</span>'
-                f'<span class="lg-pill lg-pill-gray">发布前审批</span>'
-                f'{count_tag}'
-                f'</div></div>',
+                f'<span class="lg-intake-title">上新入口 <span style="font-weight:300;color:#77738E;">/ 新任务</span></span>'
+                f' <span class="lg-pill lg-pill-yellow">演示候选数据</span>{count_tag}',
                 unsafe_allow_html=True,
+            )
+        with mode_col:
+            entry_mode = st.segmented_control(
+                "上新模式",
+                ["对话找品", "上传设计"],
+                default="对话找品",
+                key="intake_entry_mode",
+                label_visibility="collapsed",
             )
         if clear_col.button("清空重来", key="intake_chat_clear", width="stretch", disabled=not messages):
             st.session_state["intake_chat"] = {"messages": []}
             st.rerun()
 
-        # 渲染对话历史与候选卡片
-        for msg_idx, msg in enumerate(messages):
-            role = msg["role"]
-            with st.chat_message(role):
-                st.write(msg["text"])
-                ext_pairs = format_extracted_fields(msg.get("extracted"))
-                if ext_pairs:
-                    mode_badge = escape(msg.get("parser_mode") or "演示解析")
-                    chips = "".join(
-                        f'<span class="lg-pill lg-pill-purple">{escape(k)}：{escape(str(v))}</span>'
-                        for k, v in ext_pairs
+        if entry_mode == "对话找品":
+            for msg_idx, msg in enumerate(messages):
+                role = msg["role"]
+                with st.chat_message(role):
+                    st.write(msg["text"])
+                    ext_pairs = format_extracted_fields(msg.get("extracted"))
+                    if ext_pairs:
+                        mode_badge = escape(msg.get("parser_mode") or "演示解析")
+                        chips = "".join(
+                            f'<span class="lg-pill lg-pill-purple">{escape(k)}：{escape(str(v))}</span>'
+                            for k, v in ext_pairs
+                        )
+                        st.markdown(
+                            f'<div class="lg-intake-tags" style="margin:4px 0 8px;">'
+                            f'<span class="lg-pill lg-pill-gray">{mode_badge}</span>'
+                            f'{chips}</div>',
+                            unsafe_allow_html=True,
+                        )
+                    cands = msg.get("candidates") or []
+                    if cands:
+                        chosen_stores = _store_picker(f"cand_msg_{msg_idx}")
+                        cols = st.columns(min(3, len(cands)), gap="small")
+                        selected = []
+                        for c_idx, cand in enumerate(cands):
+                            with cols[c_idx % len(cols)]:
+                                with st.container(key=f"cand_{msg_idx}_{cand['id']}", border=False):
+                                    img = ROOT / "demo_images" / cand["image_file"]
+                                    if img.exists():
+                                        st.image(str(img), width="stretch", alt=cand["title"])
+                                    st.markdown(f"**{escape(cand['title'])}** · ¥{cand['price_yuan']}")
+                                    st.caption(f"{cand['match_reason']}")
+                                    st.markdown(
+                                        f'<span class="lg-pill lg-pill-yellow">{escape(cand["source"])}</span>',
+                                        unsafe_allow_html=True,
+                                    )
+                                    b_l, b_r = st.columns(2, gap="small")
+                                    if b_l.button(
+                                        "是这个",
+                                        key=f"pick_one_{msg_idx}_{cand['id']}",
+                                        type="primary",
+                                        width="stretch",
+                                    ):
+                                        updated, created_ids = create_sourcing_tasks(
+                                            [cand], existing_tasks=tasks, stores=chosen_stores
+                                        )
+                                        st.session_state["intake_tasks"] = updated
+                                        store_label = "全部6店" if len(chosen_stores) == 6 else "、".join(chosen_stores)
+                                        chat_state["messages"].append({
+                                            "role": "assistant",
+                                            "text": f"已确认「{cand['title']}」→ 上架至 {store_label}，生成任务 {'、'.join(created_ids)} 并进入合规预检 → 类目 → 定价 → 审批 → 导出流程。",
+                                            "candidates": [],
+                                            "created_ids": created_ids,
+                                        })
+                                        st.session_state["intake_chat"] = chat_state
+                                        st.rerun()
+                                    if b_r.checkbox("勾选", key=f"pick_chk_{msg_idx}_{cand['id']}"):
+                                        selected.append(cand)
+                        if selected:
+                            if st.button(
+                                f"确认入选所选（{len(selected)}）",
+                                key=f"pick_multi_{msg_idx}",
+                                type="primary",
+                            ):
+                                updated, created_ids = create_sourcing_tasks(
+                                    selected, existing_tasks=tasks, stores=chosen_stores
+                                )
+                                st.session_state["intake_tasks"] = updated
+                                names = "、".join(x["title"] for x in selected)
+                                store_label = "全部6店" if len(chosen_stores) == 6 else "、".join(chosen_stores)
+                                chat_state["messages"].append({
+                                    "role": "assistant",
+                                    "text": f"已入选「{names}」→ {store_label}，生成任务 {'、'.join(created_ids)} 并进入审核流水线。",
+                                    "candidates": [],
+                                    "created_ids": created_ids,
+                                })
+                                st.session_state["intake_chat"] = chat_state
+                                st.rerun()
+
+            # 快捷示例
+            q1, q2, q3 = st.columns(3, gap="small")
+            for col, label, query in (
+                (q1, "新年 · 30元以内", "适合新年的背景布，30元以内"),
+                (q2, "圣诞节 · 30元以内", "圣诞节背景布，30元以内，适合拍照"),
+                (q3, "万圣节 · 30元以内", "万圣节背景布，30元以内"),
+            ):
+                if col.button(label, key=f"quick_{label}", width="stretch"):
+                    new_state, updated_tasks, _reply = handle_intake_message(
+                        query, chat_state, existing_tasks=tasks, readonly=DEMO_READONLY
                     )
-                    st.markdown(
-                        f'<div class="lg-intake-tags" style="margin:4px 0 8px;">'
-                        f'<span class="lg-pill lg-pill-gray">{mode_badge}</span>'
-                        f'{chips}</div>',
+                    st.session_state["intake_chat"] = new_state
+                    st.session_state["intake_tasks"] = updated_tasks
+                    st.rerun()
+
+            in_col, send_col = st.columns([5.2, 0.9], vertical_alignment="center")
+            prompt_text = in_col.text_input(
+                "上新需求",
+                key="intake_chat_input",
+                placeholder="描述你想上新的背景布…",
+                label_visibility="collapsed",
+            )
+            if send_col.button("发送", key="intake_chat_send", type="primary", width="stretch"):
+                if prompt_text.strip():
+                    new_state, updated_tasks, _reply = handle_intake_message(
+                        prompt_text, chat_state, existing_tasks=tasks, readonly=DEMO_READONLY
+                    )
+                    st.session_state["intake_chat"] = new_state
+                    st.session_state["intake_tasks"] = updated_tasks
+                    st.rerun()
+        else:
+            left_u, right_u = st.columns([1.15, 1.85], gap="medium")
+            with left_u:
+                uploaded = st.file_uploader(
+                    "设计图",
+                    type=["png", "jpg", "jpeg", "webp"],
+                    key="intake_upload_file",
+                    label_visibility="collapsed",
+                )
+                if uploaded is not None:
+                    st.image(uploaded, width="stretch", alt=uploaded.name)
+            with right_u:
+                mode_tag = (
+                    '<span class="lg-pill lg-pill-yellow">规则闸门演示 · 仅会话内</span>'
+                    if DEMO_READONLY
+                    else '<span class="lg-pill lg-pill-purple">本地真实视觉预检</span>'
+                )
+                st.markdown(mode_tag, unsafe_allow_html=True)
+                u1, u2, u3 = st.columns(3)
+                up_title = u1.text_input("标题", key="intake_up_title", placeholder="雪夜松林背景布")
+                up_material = u2.text_input("材质", key="intake_up_material", placeholder="涤纶")
+                up_size = u3.text_input("尺寸", key="intake_up_size", placeholder="150×200 cm")
+                chosen_up_stores = _store_picker("upload_entry")
+                sub_l, sub_r = st.columns([1.1, 2.5], vertical_alignment="center")
+                if sub_l.button("提交上新", key="intake_upload_submit", type="primary", width="stretch"):
+                    updated, new_id = create_upload_task(
+                        title=up_title,
+                        material=up_material,
+                        size=up_size,
+                        filename=uploaded.name if uploaded is not None else "",
+                        stores=chosen_up_stores,
+                        readonly=DEMO_READONLY,
+                        existing_tasks=tasks,
+                    )
+                    st.session_state["intake_tasks"] = updated
+                    st.session_state["intake_last_upload"] = new_id
+                    st.rerun()
+                last_up = st.session_state.get("intake_last_upload")
+                if last_up:
+                    sub_r.markdown(
+                        f'<span class="lg-pill lg-pill-green">已入列：{escape(last_up)}</span>',
                         unsafe_allow_html=True,
                     )
-                cands = msg.get("candidates") or []
-                if cands:
-                    cols = st.columns(min(3, len(cands)), gap="small")
-                    selected = []
-                    for c_idx, cand in enumerate(cands):
-                        with cols[c_idx % len(cols)]:
-                            with st.container(key=f"cand_{msg_idx}_{cand['id']}", border=False):
-                                img = ROOT / "demo_images" / cand["image_file"]
-                                if img.exists():
-                                    st.image(str(img), width="stretch", alt=cand["title"])
-                                st.markdown(f"**{escape(cand['title'])}** · ¥{cand['price_yuan']}")
-                                st.caption(f"{cand['match_reason']}")
-                                st.markdown(
-                                    f'<span class="lg-pill lg-pill-yellow">{escape(cand["source"])}</span>',
-                                    unsafe_allow_html=True,
-                                )
-                                b_l, b_r = st.columns(2, gap="small")
-                                if b_l.button(
-                                    "是这个",
-                                    key=f"pick_one_{msg_idx}_{cand['id']}",
-                                    type="primary",
-                                    width="stretch",
-                                ):
-                                    updated, created_ids = create_sourcing_tasks(
-                                        [cand], existing_tasks=tasks
-                                    )
-                                    st.session_state["intake_tasks"] = updated
-                                    chat_state["messages"].append({
-                                        "role": "assistant",
-                                        "text": f"已确认「{cand['title']}」，生成任务 {'、'.join(created_ids)} 并进入合规预检 → 类目属性 → 定价 → 人工审批 → 导出流程。",
-                                        "candidates": [],
-                                        "created_ids": created_ids,
-                                    })
-                                    st.session_state["intake_chat"] = chat_state
-                                    st.rerun()
-                                if b_r.checkbox("勾选", key=f"pick_chk_{msg_idx}_{cand['id']}"):
-                                    selected.append(cand)
-                    if selected:
-                        if st.button(
-                            f"确认入选所选（{len(selected)}）",
-                            key=f"pick_multi_{msg_idx}",
-                            type="primary",
-                        ):
-                            updated, created_ids = create_sourcing_tasks(
-                                selected, existing_tasks=tasks
-                            )
-                            st.session_state["intake_tasks"] = updated
-                            names = "、".join(x["title"] for x in selected)
-                            chat_state["messages"].append({
-                                "role": "assistant",
-                                "text": f"已入选「{names}」，生成任务 {'、'.join(created_ids)} 并进入审核流水线。",
-                                "candidates": [],
-                                "created_ids": created_ids,
-                            })
-                            st.session_state["intake_chat"] = chat_state
-                            st.rerun()
-
-        # 自然语言输入框（非表单）
-        in_col, send_col = st.columns([5.2, 0.9], vertical_alignment="center")
-        prompt_text = in_col.text_input(
-            "上新需求",
-            key="intake_chat_input",
-            placeholder="例如：我想上新圣诞节背景布，30元以内，适合拍照",
-            label_visibility="collapsed",
-        )
-        if send_col.button("发送", key="intake_chat_send", type="primary", width="stretch"):
-            if prompt_text.strip():
-                new_state, updated_tasks, _reply = handle_intake_message(
-                    prompt_text, chat_state, existing_tasks=tasks, readonly=DEMO_READONLY
-                )
-                st.session_state["intake_chat"] = new_state
-                st.session_state["intake_tasks"] = updated_tasks
-                st.rerun()
 
 
-def latest_approval(db, product_id):
-    row = db.execute(
-        "SELECT approver,result,reason,created_at FROM approvals WHERE product_id=? "
-        "ORDER BY id DESC LIMIT 1", (product_id,)).fetchone()
-    return dict(row) if row else None
-
-
-def _agent_status_rows(db, counts):
-    """按真实架构渲染 7 行 Agent 状态；右侧数字仅取监控快照中的真实记录。"""
+def _agent_strip_html(db, counts):
     summary = {row["Agent"]: row for row in monitor_summary(db)}
     cat_calls = summary.get("类目 Agent", {}).get("调用次数")
     sku_calls = summary.get("SKU Agent", {}).get("调用次数")
     price_calls = summary.get("定价 Agent", {}).get("调用次数")
-    comp_calls = summary.get("合规 Agent", {}).get("调用次数")
-    copy_calls = summary.get("文案 Agent", {}).get("调用次数")
-    master_calls = summary.get("主控", {}).get("调用次数")
-    return [
-        ("green", "主控 Agent", "编排任务流转、确定性闸门路由与异常兜底",
-         "运行中" if master_calls else "未运行", "green" if master_calls else "gray"),
-        ("gray", "选品趋势 Agent", "扫描趋势词与候选池并输出优先级建议",
-         "本批未运行", "gray"),
-        ("purple", "类目属性 Agent", "识别主题、风格、材质与目标类目属性",
-         f"{cat_calls} 次调用" if cat_calls else "未运行", "purple" if cat_calls else "gray"),
-        ("purple", "SKU 矩阵 Agent", "生成尺寸与规格变体 SKU 组合矩阵",
-         f"{sku_calls} 次调用" if sku_calls else "未运行", "purple" if sku_calls else "gray"),
-        ("red", "侵权合规 Agent", "视觉侵权、水印与授权范围合规预检",
-         f"拦截 {counts['blocked']}" if comp_calls else "未运行", "red" if comp_calls else "gray"),
-        ("purple", "定价 Agent", "核算成本底价与目标价带区间校验",
-         f"{price_calls} 次调用" if price_calls else "未运行", "purple" if price_calls else "gray"),
-        ("green", "素材文案 Agent", "生成多店差异化标题、卖点与导出商品包",
-         f"导出 {counts['exported']}" if copy_calls else "未运行", "green" if copy_calls else "gray"),
+    chips = [
+        ("green", "主控", "运行中" if summary.get("主控") else "待命"),
+        ("gray", "选品趋势", "本批未运行"),
+        ("green", "类目属性", f"{cat_calls} 次" if cat_calls else "—"),
+        ("green", "SKU 矩阵", f"{sku_calls} 次" if sku_calls else "—"),
+        ("red", "侵权合规", f"-{counts['blocked']}"),
+        ("green", "定价", f"{price_calls} 次" if price_calls else "—"),
+        ("yellow" if counts["held"] else "green", "审批", f"等待 {counts['held']}"),
+        ("green", "文案导出", f"{counts['exported']}"),
     ]
+    return "".join(
+        f'<span class="lg-a-chip"><span class="lg-dot lg-dot-{dot}"></span>{escape(name)} <b>{escape(stat)}</b></span>'
+        for dot, name, stat in chips
+    )
 
 
 def workbench():
-    data, db, _products = source_data()
+    data, db, products = source_data()
     with db:
         raw_items = data["items"]
         items = effective_items(raw_items)
         counts = count_statuses(items)
         total = len(items)
         slots = store_slots(db)
+        decisions = demo_decisions()
 
-        # 1. 顶部行：左大标题 + 右上角待人工胶囊与「数据评测 →」按钮（无音效开关）
-        top_left, top_right = st.columns([3.2, 1.5], vertical_alignment="center")
-        with top_left:
-            st.markdown(
-                f'<h1 class="lg-hero">'
-                f'<span class="lg-hero-num">{total}</span>'
-                f'<span class="lg-hero-unit">款，</span>'
-                f'<span class="lg-hero-sub">一眼看清。</span>'
-                f'</h1>',
-                unsafe_allow_html=True,
-            )
-        with top_right:
-            pill, action = st.columns([1.05, 1], vertical_alignment="center")
-            pill.markdown(
-                f'<div class="lg-hold-pill">● 待人工 {counts["held"]} 款</div>',
-                unsafe_allow_html=True,
-            )
-            if action.button("数据评测 →", key="workbench_evaluation", type="primary", width="stretch"):
-                st.switch_page(pages["系统"][1])
+        # 1. 首屏大标题 + 副标签（无音效开关、无评测字样与评测数字）
+        st.markdown(
+            '<h1 class="lg-hero">说需求，<span class="lg-hero-grad">自动选品上架</span>。</h1>'
+            '<div class="lg-hero-sub">'
+            '<span class="lg-pill lg-pill-purple">6 个店铺</span>'
+            '<span class="lg-pill lg-pill-green">选品 → 合规 → 类目 → 定价 → 审批 → 导出</span>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
 
-        # 1.5 上新入口卡（需求找品 / 上传设计）
+        # 2. 放大对话上新入口（占首屏上半）
         _intake_entry_card()
 
-        # 2. 第一区左：处置分布大卡；右：四张小卡 2×2 错落排布（右列下移半卡高）
-        left, right = st.columns([1.02, 1.18], gap="large")
-        with left:
-            with st.container(key="overview_donut", border=False):
-                st.markdown('<h2 class="lg-card-heading">处置分布</h2>', unsafe_allow_html=True)
-                st.altair_chart(
-                    donut_chart(items, legend=False, center_label=True),
-                    height=290,
-                    width="stretch",
-                    alt=f"已拦截 {counts['blocked']}、已导出 {counts['exported']}、待人工 {counts['held']} 款",
-                )
-                for dot, label, key in (("🔴", "已拦截", "blocked"), ("🟢", "已导出", "exported"), ("🟡", "待人工", "held")):
-                    pct = counts[key] / total if total else 0
-                    btn_text = f"{dot}  {label}\u2003\u2003\u2003{counts[key]}   {pct:.0%}  →"
-                    if st.button(btn_text, key=f"legend_{key}", width="stretch"):
-                        st.session_state["product_filter"] = {"blocked": "已拦截", "exported": "已导出", "held": "待处理"}[key]
-                        st.switch_page(pages["运营"][1])
-
-        with right:
-            col_a, col_b = st.columns(2, gap="medium")
-            with col_a:
-                exported = counts["exported"]
-                held = counts["held"]
+        # 3. 6 家店铺一排卡片（定位标签占位明确标注，点击跳店铺管理）
+        store_total = sum(s["分配记录数"] for s in slots)
+        st.markdown(
+            f'<div class="lg-section-head">'
+            f'<h2>店铺 <span>/ {len(slots)} 店</span></h2>'
+            f'<span class="lg-pill lg-pill-purple">已分配 {store_total} / 120 款</span>'
+            f'<span class="lg-pill lg-pill-yellow">定位标签占位</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+        store_cols = st.columns(len(slots), gap="small")
+        for idx, slot in enumerate(slots):
+            allocated = slot["分配记录数"]
+            pct = min(100.0, 100.0 * allocated / 20.0)
+            with store_cols[idx]:
                 st.markdown(
-                    f'<div class="lg-mini-card lg-green">'
-                    f'<span class="lg-mini-icon">✓</span>'
-                    f'<div class="lg-mini-label">已导出</div>'
-                    f'<div><div class="lg-mini-value">{exported}<small> 款</small></div>'
-                    f'<div class="lg-progress"><span style="width:{100 * exported / total if total else 0:.1f}%"></span></div></div>'
-                    f'</div>'
-                    f'<div class="lg-mini-card lg-yellow">'
-                    f'<span class="lg-mini-icon">◷</span>'
-                    f'<div class="lg-mini-label">待人工</div>'
-                    f'<div><div class="lg-mini-value">{held}<small> 款</small></div>'
-                    f'<div class="lg-progress"><span style="width:{100 * held / total if total else 0:.1f}%"></span></div></div>'
+                    f'<div class="lg-store-card">'
+                    f'<div class="lg-store-name">{escape(slot["店铺"])}</div>'
+                    f'<div class="lg-store-pos"><span>定位占位</span><span class="lg-pill lg-pill-green">就绪</span></div>'
+                    f'<div class="lg-store-num">{allocated}<small> /20</small></div>'
+                    f'<div class="lg-store-bar"><span style="width:{pct:.1f}%"></span></div>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
-            with col_b:
-                blocked = counts["blocked"]
-                st.markdown(
-                    f'<div class="lg-right-col-offset">'
-                    f'<div class="lg-mini-card lg-red">'
-                    f'<span class="lg-mini-icon">⊘</span>'
-                    f'<div class="lg-mini-label">已拦截</div>'
-                    f'<div><div class="lg-mini-value">{blocked}<small> 款</small></div>'
-                    f'<div class="lg-progress"><span style="width:{100 * blocked / total if total else 0:.1f}%"></span></div></div>'
-                    f'</div>'
-                    f'<div class="lg-mini-card lg-purple">'
-                    f'<span class="lg-mini-icon">⌂</span>'
-                    f'<div class="lg-mini-label">店铺矩阵</div>'
-                    f'<div class="lg-mini-value lg-matrix-val">{len(slots)}<small>店</small>'
-                    f'<span class="lg-dot-sep">·</span>120<small>款/天</small></div>'
-                    f'</div></div>',
+                if st.button("查看", key=f"store_go_{slot['店铺']}", width="stretch"):
+                    st.switch_page(pages["风控与店铺"][1])
+
+        # 4. 流水线实时进度（6 步横向节点 + Agent 状态条）
+        done_count = counts["exported"] + counts["blocked"]
+        prog_pct = 100.0 * done_count / total if total else 0.0
+        passed_compliance = total - counts["blocked"]
+        st.markdown(
+            f'<div class="lg-pipe-card">'
+            f'<div class="lg-pipe-head">'
+            f'<h2>上新流水线</h2>'
+            f'<span class="lg-pill lg-pill-purple">● 运行中</span>'
+            f'<span class="lg-pipe-prog">处置进度 <b>{done_count}/{total}</b></span>'
+            f'</div>'
+            f'<div class="lg-pipe-bar"><span style="width:{prog_pct:.1f}%"></span></div>'
+            f'<div class="lg-pipe-steps">'
+            f'<div><div class="lg-pipe-node done">✓</div><div class="lg-pipe-title">选品</div><div class="lg-pipe-cnt">{total} 款</div></div>'
+            f'<div><div class="lg-pipe-node done">✓</div><div class="lg-pipe-title">合规</div><div class="lg-pipe-cnt r">拦截 {counts["blocked"]}</div></div>'
+            f'<div><div class="lg-pipe-node done">✓</div><div class="lg-pipe-title">类目</div><div class="lg-pipe-cnt">{passed_compliance} 款</div></div>'
+            f'<div><div class="lg-pipe-node done">✓</div><div class="lg-pipe-title">定价</div><div class="lg-pipe-cnt">{passed_compliance} 款</div></div>'
+            f'<div><div class="lg-pipe-node {"now" if counts["held"] else "done"}">{"5" if counts["held"] else "✓"}</div><div class="lg-pipe-title">审批</div><div class="lg-pipe-cnt a">待人工 {counts["held"]}</div></div>'
+            f'<div><div class="lg-pipe-node part">6</div><div class="lg-pipe-title">导出</div><div class="lg-pipe-cnt g">已上架 {counts["exported"]}</div></div>'
+            f'</div>'
+            f'<div class="lg-agent-strip">{_agent_strip_html(db, counts)}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+        # 5. 下部：左「待人工待办」（8款直接放行/拦截，高风险不可放行）+ 右「今日成果」（次要小环形图）
+        left_col, right_col = st.columns([7, 5], gap="large")
+        with left_col:
+            with st.container(key="home_todo_card", border=False):
+                groups = approval_groups(items)
+                held_items = groups["decision"] + groups["information"] + groups["other"]
+                th_l, th_r = st.columns([3.2, 1.4], vertical_alignment="center")
+                th_l.markdown(
+                    f'<h2 style="margin:0;font-size:1.1rem;font-weight:800;">待人工待办 '
+                    f'<span class="lg-pill lg-pill-yellow">{counts["held"]} 款待审批</span></h2>',
                     unsafe_allow_html=True,
                 )
+                if DEMO_READONLY and decisions:
+                    if th_r.button("重置恢复 18/24/8", key="home_reset_approvals", width="stretch"):
+                        reset_demo_approvals(st.session_state)
+                        st.rerun()
 
-        # 4. 下部左：上新流水线卡；下部右：Agent 状态卡（7 行真实架构）
-        lower_left, lower_right = st.columns([1, 1], gap="large")
-        with lower_left:
-            steps = (
-                ("1", "批量导入与主题归类", "万圣节、圣诞节与日常主题背景布批量导入、自动归类。", f"导入 {total}", "green"),
-                ("2", "合规预检", "", f"拦截 {counts['blocked']}", "red"),
-                ("3", "人工审批", "", f"待处理 {counts['held']}", "yellow"),
-                ("4", "文案生成与多店分配", "", f"导出 {counts['exported']}", "purple"),
-            )
-            rows_html = "".join(
-                f'<div class="lg-process-row">'
-                f'<div class="lg-process-num">{num}</div>'
-                f'<div class="lg-process-body"><div class="lg-process-name">{escape(name)}</div>'
-                + (f'<div class="lg-process-sub">{escape(sub)}</div>' if sub else "")
-                + f'</div>'
-                f'<span class="lg-pill lg-pill-{tone}">{escape(pill_txt)}</span>'
-                f'</div>'
-                for num, name, sub, pill_txt, tone in steps
-            )
-            st.markdown(
-                f'<div class="lg-panel-card"><h3 class="lg-panel-title">上新流水线</h3>{rows_html}</div>',
-                unsafe_allow_html=True,
-            )
+                if held_items:
+                    for item in held_items:
+                        pid = item["id"]
+                        prod = products.get(pid, {})
+                        with st.container(key=f"home_todo_row_{pid}", border=False):
+                            tc_img, tc_txt, tc_p, tc_r = st.columns([0.9, 3.3, 0.85, 0.85], vertical_alignment="center")
+                            img = image_path(item)
+                            if img.exists():
+                                tc_img.image(str(img), width="stretch", alt=pid)
+                            tc_txt.markdown(
+                                f"**{escape(pid)}** · {escape(stage_label(item['stage']))} · {escape(prod.get('theme') or '')}"
+                            )
+                            tc_txt.caption(item.get("reason") or "待人工复核")
+                            if DEMO_READONLY:
+                                if tc_p.button("放行", key=f"home_pass_{pid}", type="primary", width="stretch"):
+                                    st.session_state["demo_approvals"] = record_demo_decision(
+                                        decisions, raw_items, pid, "通过"
+                                    )
+                                    st.rerun()
+                                if tc_r.button("拦截", key=f"home_reject_{pid}", width="stretch"):
+                                    st.session_state["demo_approvals"] = record_demo_decision(
+                                        decisions, raw_items, pid, "驳回"
+                                    )
+                                    st.rerun()
+                            else:
+                                if tc_p.button("审批", key=f"home_open_{pid}", width="stretch"):
+                                    st.switch_page(pages["运营"][3])
+                else:
+                    st.markdown('<span class="lg-pill lg-pill-green">当前待人工已全部处理</span>', unsafe_allow_html=True)
 
-        with lower_right:
-            agent_rows = _agent_status_rows(db, counts)
-            agents_html = "".join(
-                f'<div class="lg-agent-row">'
-                f'<span class="lg-dot lg-dot-{dot}"></span>'
-                f'<div class="lg-agent-body"><div class="lg-agent-name">{escape(name)}</div>'
-                f'<div class="lg-agent-role">{escape(role)}</div></div>'
-                f'<span class="lg-pill lg-pill-{tone}">{escape(stat)}</span>'
-                f'</div>'
-                for dot, name, role, stat, tone in agent_rows
-            )
-            st.markdown(
-                f'<div class="lg-panel-card"><h3 class="lg-panel-title">Agent 状态</h3>{agents_html}</div>',
-                unsafe_allow_html=True,
-            )
+        with right_col:
+            with st.container(key="home_today_card", border=False):
+                st.markdown('<h2 style="margin:0 0 12px;font-size:1.1rem;font-weight:800;">今日成果</h2>', unsafe_allow_html=True)
+                st.markdown(
+                    f'<div class="lg-today-metrics">'
+                    f'<div class="lg-tm"><div class="lg-tv g">{counts["exported"]}</div><div class="lg-tk">已上架</div></div>'
+                    f'<div class="lg-tm"><div class="lg-tv r">{counts["blocked"]}</div><div class="lg-tk">拦截侵权</div></div>'
+                    f'<div class="lg-tm"><div class="lg-tv a">{counts["held"]}</div><div class="lg-tk">待人工</div></div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+                d_col, l_col = st.columns([1.05, 1.25], vertical_alignment="center")
+                with d_col:
+                    st.altair_chart(
+                        donut_chart(items, legend=False, center_label=True, compact=True),
+                        height=175,
+                        width="stretch",
+                        alt=f"已拦截 {counts['blocked']}、已上架 {counts['exported']}、待人工 {counts['held']} 款",
+                    )
+                with l_col:
+                    for dot, label, key in (("🔴", "已拦截", "blocked"), ("🟢", "已上架", "exported"), ("🟡", "待人工", "held")):
+                        pct = counts[key] / total if total else 0
+                        btn_text = f"{dot} {label}  {counts[key]}  {pct:.0%} →"
+                        if st.button(btn_text, key=f"legend_{key}", width="stretch"):
+                            st.session_state["product_filter"] = {"blocked": "已拦截", "exported": "已导出", "held": "待处理"}[key]
+                            st.switch_page(pages["运营"][1])
 
 
 @st.dialog("商品详情", width="large")
@@ -714,11 +807,14 @@ def task_page():
             tid = task["id"]
             cur_stage = task["current_stage"]
             can_advance = cur_stage in PIPELINE_STAGES[:-1]
+            assigned = task.get("stores") or list(ALL_STORES)
+            store_txt = "全部6店" if len(assigned) == 6 else "、".join(assigned)
             with st.container(key=f"intake_task_row_{tid}", border=False):
                 c_info, c_stage, c_node, c_btn = st.columns([3.0, 1.3, 1.1, 0.95], vertical_alignment="center")
                 c_info.markdown(
                     f"**{escape(tid)}** · {escape(task['title'])} "
-                    f"<span class='lg-pill lg-pill-gray'>{escape(task['source'])}</span>",
+                    f"<span class='lg-pill lg-pill-gray'>{escape(task['source'])}</span> "
+                    f"<span class='lg-pill lg-pill-purple'>{escape(store_txt)}</span>",
                     unsafe_allow_html=True,
                 )
                 c_info.caption(f"{risk_badge(task['risk'])} · {task['note']} · {task['created_at']}")
@@ -902,7 +998,6 @@ def settings_page():
         st.table({"运行模式": "只读演示", "模型调用": "禁用", "数据库": "只读"},
                  border="horizontal", width="content")
         return
-    # 密钥及可能包含凭据的接口地址只显示是否已配置，绝不回显原值。
     settings = {
         "接口地址": "已配置" if os.environ.get("LLM_BASE_URL") else "未配置",
         "API key": "已配置" if os.environ.get("LLM_API_KEY") else "未配置",
