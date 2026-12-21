@@ -492,7 +492,7 @@ def _demo_approval_center(raw_items):
 
     st.subheader(f"待人工审批（{len(held)} 款）")
     if held:
-        b1, b2, _sp = st.columns([1, 1, 2.5])
+        b1, b2, _sp = st.columns([1.45, 1.45, 1.6])
         if b1.button("批量通过待处理（跳过高风险）", key="batch_approve_demo", width="stretch"):
             updated, _applied, _skipped = batch_demo_decide(
                 decisions, raw_items, [x["id"] for x in raw_items], "通过", reason="批量通过")

@@ -185,16 +185,23 @@ html, body, [data-testid="stApp"] {
 }
 
 /* 主按钮（数据评测 →） */
-[class*="st-key-workbench_evaluation"] button {
+[class*="st-key-workbench_evaluation"] button,
+button[kind="primary"],
+[data-testid="stBaseButton-primary"] {
   background: linear-gradient(110deg, #6A5AE0, #8A74EE);
   border: 0;
-  border-radius: 999px;
-  color: #FFFFFF;
+  border-radius: 12px;
+  color: #FFFFFF !important;
   font-weight: 700;
-  box-shadow: 0 8px 20px rgba(105, 87, 217, 0.28);
+  box-shadow: 0 8px 20px rgba(105, 87, 217, 0.24);
 }
-[class*="st-key-workbench_evaluation"] button * {
-  color: #FFFFFF;
+[class*="st-key-workbench_evaluation"] button {
+  border-radius: 999px;
+}
+[class*="st-key-workbench_evaluation"] button *,
+button[kind="primary"] *,
+[data-testid="stBaseButton-primary"] * {
+  color: #FFFFFF !important;
 }
 
 /* 第一区左：处置分布大卡 */
