@@ -2,7 +2,15 @@ import { useMemo, useState } from "react";
 import { ALL_STORES } from "../data/intake";
 import type { IntakeTask, ProductItem } from "../types";
 
+import type { PublishReceipt } from "../components/PublishModal";
+
 type ColKey = "人工审批" | "已导出" | "已拦截";
+
+const COL_LABEL: Record<ColKey, string> = {
+  人工审批: "人工审批",
+  已导出: "待上架",
+  已拦截: "已拦截",
+};
 
 const COLUMNS: Array<{ key: ColKey; color: string }> = [
   { key: "人工审批", color: "#e8a33d" },
@@ -36,9 +44,11 @@ interface Props {
   items: ProductItem[];
   intakeTasks: IntakeTask[];
   counts: { exported: number; blocked: number; held: number };
+  publishedMap?: Record<string, PublishReceipt>;
   highlightedIds?: string[];
   onClearHighlight?: () => void;
   onGoApproval: () => void;
+  onRequestPublish?: (items: ProductItem[], defaultStore?: string) => void;
   onAdvanceIntake: (id: string) => void;
   onUpdateIntake?: (id: string, patch: Partial<Pick<IntakeTask, "title" | "price_yuan" | "stores" | "stage">>) => void;
   onOpenShop?: (shopId: string) => void;
@@ -52,7 +62,7 @@ function dwellFor(item: ProductItem, idx: number): string {
   return `${20 + (idx % 7) * 5}m`;
 }
 
-export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = [], onClearHighlight, onGoApproval, onUpdateIntake, onOpenShop }: Props) {
+export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
@@ -92,6 +102,10 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
         statusText = "待人工";
         statusCls = "a";
         stuck = it.stage === "material_missing" || it.stage === "size_unit" || it.stage === "season_window";
+      } else {
+        const pub = publishedMap[it.id];
+        statusText = pub ? "已上架" : "待上架";
+        statusCls = "g";
       }
 
       out.push({
@@ -183,7 +197,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
           }}
         >
           <span className="tc-sum-val" style={{ color: "var(--green)" }}>{counts.exported}</span>
-          <span className="tc-sum-lbl">已导出</span>
+          <span className="tc-sum-lbl">待上架</span>
         </button>
         <div className="tc-sum-sep" />
         <button
@@ -222,7 +236,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
           { label: "类目属性", state: "done" },
           { label: "定价", state: "done" },
           { label: `人工审批 (${counts.held})`, state: "now" },
-          { label: `已导出 (${counts.exported})`, state: "end-g" },
+          { label: `待上架 (${counts.exported})`, state: "end-g" },
           { label: `已拦截 (${counts.blocked})`, state: "end-r" },
         ].map((st, idx, arr) => (
           <div key={st.label} className="tc-flow-item">
@@ -256,7 +270,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
               className={stageFilter === st ? "active" : ""}
               onClick={() => setStageFilter(st)}
             >
-              {st}
+              {st === "全部" ? "全部" : COL_LABEL[st]}
             </button>
           ))}
         </div>
@@ -272,25 +286,44 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
           const colCards = filtered.filter((c) => c.col === col.key);
           return (
             <div key={col.key} className="tc-col-3">
-              <button
-                type="button"
-                className="tc-col-head"
-                style={{ width: "100%", border: 0, background: "transparent", cursor: "pointer" }}
-                onClick={() => {
-                  setOnlyStuck(false);
-                  setStageFilter((p) => (p === col.key ? "全部" : col.key));
-                }}
-              >
-                <i style={{ background: col.color }} />
-                <b>{col.key}</b>
-                <span>{colCards.length}</span>
-              </button>
+              <div className="tc-col-head" style={{ width: "100%", display: "flex", alignItems: "center", gap: 7 }}>
+                <button
+                  type="button"
+                  style={{ flex: 1, display: "flex", alignItems: "center", gap: 7, border: 0, background: "transparent", cursor: "pointer", padding: 0, textAlign: "left" }}
+                  onClick={() => {
+                    setOnlyStuck(false);
+                    setStageFilter((p) => (p === col.key ? "全部" : col.key));
+                  }}
+                >
+                  <i style={{ background: col.color, width: 9, height: 9, borderRadius: "50%" }} />
+                  <b>{COL_LABEL[col.key]}</b>
+                  <span style={{ marginLeft: "auto", fontFamily: "var(--num)", fontSize: 12, fontWeight: 800, background: "rgba(90,100,160,.12)", color: "var(--sub)", padding: "2px 9px", borderRadius: 99 }}>{colCards.length}</span>
+                </button>
+                {col.key === "已导出" && onRequestPublish && (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    style={{ padding: "4px 10px", fontSize: 11.5, whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      const batchItems = colCards
+                        .map((c) => items.find((it) => it.id === c.id))
+                        .filter((it): it is ProductItem => Boolean(it));
+                      onRequestPublish(batchItems);
+                    }}
+                  >
+                    批量上架
+                  </button>
+                )}
+              </div>
               <div className="tc-col-body-3">
                 {colCards.length === 0 ? (
                   <div className="tc-empty">当前筛选无任务</div>
                 ) : (
                   colCards.map((card) => {
                     const isNew = highlightedIds.includes(card.id);
+                    const pub = publishedMap[card.id];
+                    const origItem = items.find((it) => it.id === card.id);
+                    const canPublish = col.key === "已导出" && !card.isIntake && origItem?.decision === "pass" && !pub && Boolean(onRequestPublish);
                     return (
                     <button
                       key={card.id}
@@ -310,9 +343,25 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
                             </div>
                           </div>
                           <div className="tc-meta" style={{ marginTop: 6, fontSize: 12.5 }}>
-                            {card.theme} · {card.store}
+                            {card.theme} · {pub ? pub.store : card.store}
                           </div>
-                          <div className="tc-dwell" style={{ marginTop: 4 }}>停留 {card.dwell}</div>
+                          <div className="tc-card-row" style={{ marginTop: 4 }}>
+                            <span className="tc-dwell">{pub ? `已上架 ${pub.publishedAt.split(" ")[1] || pub.publishedAt}` : `停留 ${card.dwell}`}</span>
+                            {canPublish && origItem && (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                className="btn primary"
+                                style={{ padding: "3px 10px", fontSize: 11.5, borderRadius: 99 }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onRequestPublish!([origItem], card.store);
+                                }}
+                              >
+                                自动上架
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                       {card.stuck && <div className="tc-stuck-why">⚠ {card.reason}</div>}

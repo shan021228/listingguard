@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
+import { PublishModal, type PublishReceipt } from "./components/PublishModal";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
 import { TaskCenterPage } from "./pages/TaskCenterPage";
@@ -9,7 +10,7 @@ import {
   LibraryPage,
   SettingsPage,
 } from "./pages/OtherModules";
-import type { BootstrapData, DemoApprovalRecord, IntakeTask, ModuleId, ShopCard } from "./types";
+import type { BootstrapData, DemoApprovalRecord, IntakeTask, ModuleId, ProductItem, ShopCard } from "./types";
 
 const STAGE_ORDER: IntakeTask["stage"][] = ["合规预检", "类目属性", "定价", "人工审批", "已导出"];
 
@@ -22,6 +23,8 @@ export function App() {
   const [highlightedTaskIds, setHighlightedTaskIds] = useState<string[]>([]);
   const [shops, setShops] = useState<ShopCard[]>([]);
   const [focusedShop, setFocusedShop] = useState<string | null>(null);
+  const [publishedMap, setPublishedMap] = useState<Record<string, PublishReceipt>>({});
+  const [publishQueue, setPublishQueue] = useState<{ items: ProductItem[]; skipped: number; defaultStore?: string } | null>(null);
 
   useEffect(() => {
     fetch("/snapshot.json")
@@ -87,6 +90,12 @@ export function App() {
       ...prev,
       [id]: { product_id: id, result, approver: "运营审批人", reason: "", decided_at: new Date().toLocaleTimeString("zh-CN", { hour12: false }) },
     }));
+  };
+
+  const onOpenPublish = (list: ProductItem[], defaultStore?: string) => {
+    const eligible = list.filter((it) => it.decision === "pass" && !publishedMap[it.id]);
+    const skipped = list.length - eligible.length;
+    setPublishQueue({ items: eligible, skipped, defaultStore });
   };
 
   if (!data) {
@@ -225,15 +234,24 @@ export function App() {
             assignments={data.shops.assignments}
           />
         )}
-        {active === "library" && <LibraryPage items={items} initialFilter={libFilter} />}
+        {active === "library" && (
+          <LibraryPage
+            items={items}
+            initialFilter={libFilter}
+            publishedMap={publishedMap}
+            onRequestPublish={onOpenPublish}
+          />
+        )}
         {active === "tasks" && (
           <TaskCenterPage
             items={items}
             intakeTasks={intakeTasks}
             counts={counts}
+            publishedMap={publishedMap}
             highlightedIds={highlightedTaskIds}
             onClearHighlight={() => setHighlightedTaskIds([])}
             onGoApproval={() => setActive("approval")}
+            onRequestPublish={onOpenPublish}
             onAdvanceIntake={(id) =>
               setIntakeTasks((prev) =>
                 prev.map((t) => {
@@ -285,6 +303,23 @@ export function App() {
           />
         )}
       </main>
+      {publishQueue && (
+        <PublishModal
+          candidates={publishQueue.items}
+          skippedCount={publishQueue.skipped}
+          defaultStore={publishQueue.defaultStore}
+          onConfirm={(receipts) => {
+            setPublishedMap((prev) => {
+              const next = { ...prev };
+              receipts.forEach((r) => {
+                next[r.productId] = r;
+              });
+              return next;
+            });
+          }}
+          onCancel={() => setPublishQueue(null)}
+        />
+      )}
     </div>
   );
 }

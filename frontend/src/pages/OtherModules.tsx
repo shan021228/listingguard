@@ -5,9 +5,13 @@ import type { BootstrapData, DemoApprovalRecord, IntakeTask, ProductItem, ShopCa
 export function LibraryPage({
   items,
   initialFilter,
+  publishedMap = {},
+  onRequestPublish,
 }: {
   items: ProductItem[];
   initialFilter: "all" | "pass" | "block" | "hold";
+  publishedMap?: Record<string, { store: string; publishedAt: string; receiptId: string }>;
+  onRequestPublish?: (items: ProductItem[]) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "pass" | "block" | "hold">(initialFilter);
   const [detail, setDetail] = useState<ProductItem | null>(null);
@@ -20,13 +24,25 @@ export function LibraryPage({
         <div className="pill-row">
           {(["all", "pass", "block", "hold"] as const).map((k) => (
             <button key={k} className={`pick-chip${filter === k ? " active" : ""}`} onClick={() => setFilter(k)}>
-              {k === "all" ? `全部 ${items.length}` : k === "pass" ? "已导出" : k === "block" ? "已拦截" : "待人工"}
+              {k === "all" ? `全部 ${items.length}` : k === "pass" ? "待上架" : k === "block" ? "已拦截" : "待人工"}
             </button>
           ))}
+          {onRequestPublish && (
+            <button
+              type="button"
+              className="btn primary"
+              style={{ padding: "6px 14px", fontSize: 12.5 }}
+              onClick={() => onRequestPublish(visible)}
+            >
+              批量上架
+            </button>
+          )}
         </div>
       </div>
       <div className="prod-grid">
-        {visible.map((it) => (
+        {visible.map((it) => {
+          const pub = publishedMap[it.id];
+          return (
           <button key={it.id} type="button" className={`prod-card ${it.decision}`} onClick={() => setDetail(it)}>
             <div className="pc-thumb">
               <img src={`/demo_images/${it.image_file}`} alt={it.id} />
@@ -35,14 +51,15 @@ export function LibraryPage({
               <div className="pc-line1">
                 <b>{it.id}</b>
                 <span className={`badge ${it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`} style={{ fontSize: 11, padding: "2px 9px" }}>
-                  {it.decision === "pass" ? "已导出" : it.decision === "block" ? "已拦截" : "待人工"}
+                  {it.decision === "pass" ? (pub ? "已上架" : "待上架") : it.decision === "block" ? "已拦截" : "待人工"}
                 </span>
               </div>
               <div className="pc-line2">{it.theme || "通用"} · {it.style || "常规"}</div>
-              <div className="pc-line3">{it.reason || it.stage_label}</div>
+              <div className="pc-line3">{pub ? `已发布至 ${pub.store} · ${pub.publishedAt}` : it.reason || it.stage_label}</div>
             </div>
           </button>
-        ))}
+          );
+        })}
       </div>
       {detail && (
         <div className="scrim" onClick={() => setDetail(null)}>
@@ -52,8 +69,29 @@ export function LibraryPage({
               <button className="btn ghost" onClick={() => setDetail(null)}>✕</button>
             </div>
             <img src={`/demo_images/${detail.image_file}`} alt={detail.id} style={{ width: "100%", maxHeight: 280, objectFit: "contain", background: "#f6f4fc", borderRadius: 16, marginTop: 12 }} />
-            <p style={{ color: "var(--sub)", lineHeight: 1.65 }}><b>处置原因：</b>{detail.reason || "通过检查，已生成商品包。"}</p>
+            <p style={{ color: "var(--sub)", lineHeight: 1.65 }}><b>处置原因：</b>{detail.reason || "通过检查，已生成商品包，待人工确认上架。"}</p>
             {detail.package?.title && <p><b>生成标题：</b>{detail.package.title}</p>}
+            {publishedMap[detail.id] && (
+              <p style={{ color: "var(--green)", fontWeight: 700 }}>
+                ✓ 已上架至 {publishedMap[detail.id].store} · {publishedMap[detail.id].publishedAt}（回执 {publishedMap[detail.id].receiptId}）
+              </p>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
+              {detail.decision === "pass" && !publishedMap[detail.id] && onRequestPublish && (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    const target = detail;
+                    setDetail(null);
+                    onRequestPublish([target]);
+                  }}
+                >
+                  自动上架
+                </button>
+              )}
+              <button className="btn ghost" onClick={() => setDetail(null)}>关闭</button>
+            </div>
           </div>
         </div>
       )}
@@ -136,7 +174,7 @@ export function ApprovalPage({
     tab === "hold"
       ? `待人工审批（${held.length} 款）`
       : tab === "pass"
-      ? `已通过 / 已导出（${exported.length} 款）`
+      ? `已通过 / 待上架（${exported.length} 款）`
       : `已拦截 · 仅查看（${blocked.length} 款）`;
 
   return (
@@ -151,7 +189,7 @@ export function ApprovalPage({
           onClick={() => setTab("pass")}
         >
           <div className="tv" style={{ color: "var(--green)" }}>{counts.exported}</div>
-          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>已通过 / 已导出</div>
+          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>已通过 / 待上架</div>
         </button>
         <button
           className={`today-tile-btn${tab === "block" ? " active" : ""}`}
