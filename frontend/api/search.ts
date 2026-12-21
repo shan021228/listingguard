@@ -220,6 +220,16 @@ export default async function handler(req: any, res: any) {
           });
         }
       }
+
+      // If Serper is configured and returned 0 matching physical items in budget,
+      // do NOT silently fall through to unpriced Tavily web pages ("待核价").
+      return res.status(200).json({
+        mode: "fallback",
+        reason: priceMax !== null
+          ? `Google Shopping 实时比价暂未找到 ≤ ¥${priceMax} 的「${theme || "该主题"}」实物背景布（海外实物通常 ¥35+），已回退对题演示候选池。`
+          : `Google Shopping 实时比价暂未找到匹配的「${theme || "该主题"}」实物背景布，已回退演示候选池。`,
+        results: [],
+      });
     }
 
     // ---------- Tier 2: Tavily web search fallback ----------
