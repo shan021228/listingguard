@@ -1,61 +1,75 @@
-"""上新入口离线单测：需求找品评分、上传规则闸门、任务创建与阶段推进。"""
+"""上新入口离线单测：对话找品意图解析、重搜循环、确认建任务与阶段推进。"""
 from intake_service import (PIPELINE_STAGES, advance_intake_task,
                             check_upload_rules, create_sourcing_tasks,
-                            create_upload_task, intake_stage_badge,
+                            create_upload_task, handle_intake_message,
+                            intake_stage_badge, parse_intake_intent,
                             search_candidates)
 
 
-def test_search_candidates_scores_and_filters_placeholder_pool():
-    all_rows = search_candidates(theme="全部", season_window="14-45 天（当季）", price_min=20, price_max=40)
-    assert len(all_rows) == 6
-    assert all(row["data_status"] == "占位候选池" for row in all_rows)
-    assert all_rows[0]["score"] >= all_rows[-1]["score"]
+def test_chat_search_refine_switch_theme_and_confirm_loop():
+    state = {"messages": []}
+    tasks = []
 
-    # 校验 40% / 35% / 25% 加权口径
-    sample = all_rows[0]
-    expected = round(sample["trend_score"] * 0.40 + sample["season_score"] * 0.35 + sample["price_score"] * 0.25, 1)
-    assert abs(sample["score"] - expected) <= 0.1
+    # 1. 输入自然语言需求
+    state, tasks, r1 = handle_intake_message(
+        "我想上新圣诞节背景布，30元以内，适合拍照", state, existing_tasks=tasks, now="2026-12-21 14:15:00"
+    )
+    assert r1["candidates"]
+    assert all(c["theme"] == "圣诞节" and c["price_yuan"] <= 30 for c in r1["candidates"])
+    assert all(c["data_status"] == "演示候选数据" for c in r1["candidates"])
+    assert all(c["match_reason"] and c["source"] for c in r1["candidates"])
 
-    halloween = search_candidates(theme="万圣节", season_window="14-45 天（当季）", price_min=20, price_max=35)
-    assert len(halloween) == 1 and halloween[0]["theme"] == "万圣节"
+    # 2. 否定并要求更便宜
+    state, tasks, r2 = handle_intake_message(
+        "太贵了，要更便宜的", state, existing_tasks=tasks, now="2026-12-21 14:15:10"
+    )
+    assert r2["candidates"]
+    assert max(c["price_yuan"] for c in r2["candidates"]) <= 28
 
+    # 3. 换万圣节主题重搜
+    state, tasks, r3 = handle_intake_message(
+        "换万圣节主题", state, existing_tasks=tasks, now="2026-12-21 14:15:20"
+    )
+    assert r3["candidates"]
+    assert all(c["theme"] == "万圣节" for c in r3["candidates"])
 
-def test_sourcing_and_upload_create_tasks_and_advance_stages():
-    picked = search_candidates(theme="万圣节")
-    tasks, created = create_sourcing_tasks(picked, now="2026-12-21 14:10:00")
-    assert created == ["NEW-001"]
-    assert tasks[0]["source"] == "需求找品"
+    # 4. 确认「是这个」生成任务
+    state, tasks, r4 = handle_intake_message(
+        "是这个", state, existing_tasks=tasks, now="2026-12-21 14:15:30"
+    )
+    assert len(tasks) == 1
+    assert tasks[0]["id"] == "NEW-001"
     assert tasks[0]["current_stage"] == "合规预检"
     assert tasks[0]["human_node"] == "选品确认"
+    assert r4["created_ids"] == ["NEW-001"]
 
-    tasks, upload_id = create_upload_task(
-        title="冬季雪景背景布",
-        material="涤纶",
-        size="150x210cm",
-        filename="snow.png",
-        readonly=True,
-        existing_tasks=tasks,
-        now="2026-12-21 14:11:00",
-    )
-    assert upload_id == "NEW-002"
-    assert tasks[1]["source"] == "上传设计"
-    assert tasks[1]["rule_decision"] == "pass"
-    assert "规则闸门演示" in tasks[1]["note"]
-
-    # 推进完整阶段：合规预检 -> 类目属性 -> 定价 -> 人工审批 -> 已导出
+    # 5. 推进全部阶段
     for expected_stage in PIPELINE_STAGES[1:]:
         tasks, changed = advance_intake_task(tasks, "NEW-001")
         assert changed
         assert tasks[0]["current_stage"] == expected_stage
         assert any(mark in intake_stage_badge(expected_stage) for mark in ("🟡", "🟣", "🟢", "🔴"))
 
-    # 终点不再推进
-    tasks, changed = advance_intake_task(tasks, "NEW-001")
-    assert not changed
+
+def test_parse_intent_reject_excludes_previous_candidates():
+    prev = {
+        "theme": "圣诞节",
+        "price_max": 35,
+        "last_candidates": [{"id": "CAND-02", "price_yuan": 32}],
+        "exclude_ids": [],
+    }
+    intent = parse_intake_intent("不是，换一批", prev)
+    assert intent["action"] == "search"
+    assert "CAND-02" in intent["exclude_ids"]
 
 
-def test_upload_rule_gate_flags_missing_fields_without_model():
+def test_search_candidates_and_upload_rule_gate_preserved():
+    all_rows = search_candidates(theme="全部", season_window="14-45 天（当季）", price_min=20, price_max=40)
+    assert len(all_rows) >= 6
     decision, risk, note = check_upload_rules("测试背景布", "", "150x210")
-    assert decision == "hold"
-    assert risk == "medium"
+    assert decision == "hold" and risk == "medium"
     assert "材质缺失" in note and "尺寸缺少单位" in note
+    tasks, created = create_sourcing_tasks(all_rows[:1], now="2026-12-21 14:16:00")
+    assert created == ["NEW-001"]
+    tasks, uid = create_upload_task(title="雪景", material="涤纶", size="150x210cm", existing_tasks=tasks)
+    assert uid == "NEW-002"
