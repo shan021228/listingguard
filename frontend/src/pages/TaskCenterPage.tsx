@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ALL_STORES } from "../data/intake";
 import type { IntakeTask, ProductItem } from "../types";
 
-import type { PublishReceipt } from "../components/PublishModal";
+import type { StorePublishEntry } from "../components/PublishModal";
 
 type ColKey = "人工审批" | "已导出" | "已拦截";
 
@@ -44,11 +44,12 @@ interface Props {
   items: ProductItem[];
   intakeTasks: IntakeTask[];
   counts: { exported: number; blocked: number; held: number };
-  publishedMap?: Record<string, PublishReceipt>;
+  publishedMap?: Record<string, never>;
+  publishEntries?: Record<string, StorePublishEntry>;
   highlightedIds?: string[];
   onClearHighlight?: () => void;
   onGoApproval: () => void;
-  onRequestPublish?: (items: ProductItem[], defaultStore?: string) => void;
+  onRequestPublish?: (items: ProductItem[]) => void;
   onAdvanceIntake: (id: string) => void;
   onUpdateIntake?: (id: string, patch: Partial<Pick<IntakeTask, "title" | "price_yuan" | "stores" | "stage">>) => void;
   onOpenShop?: (shopId: string) => void;
@@ -62,7 +63,7 @@ function dwellFor(item: ProductItem, idx: number): string {
   return `${20 + (idx % 7) * 5}m`;
 }
 
-export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop }: Props) {
+export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}, highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
@@ -90,7 +91,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, 
       const store = ALL_STORES[idx % ALL_STORES.length];
       let col: ColKey = "已导出";
       let statusText = "已导出";
-      let statusCls: "g" | "r" | "a" = "g";
+      let statusCls: "g" | "r" | "a" | "b" = "g";
       let stuck = false;
 
       if (it.decision === "block") {
@@ -103,9 +104,22 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, 
         statusCls = "a";
         stuck = it.stage === "material_missing" || it.stage === "size_unit" || it.stage === "season_window";
       } else {
-        const pub = publishedMap[it.id];
-        statusText = pub ? "已上架" : "待上架";
-        statusCls = "g";
+        const pubCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "published").length;
+        const ingCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "publishing").length;
+        const failCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "failed").length;
+        if (ingCnt > 0) {
+          statusText = "上架中";
+          statusCls = "b";
+        } else if (pubCnt > 0) {
+          statusText = `已上架 ${pubCnt}/6 店`;
+          statusCls = "g";
+        } else if (failCnt > 0) {
+          statusText = "上架失败";
+          statusCls = "r";
+        } else {
+          statusText = "待上架";
+          statusCls = "g";
+        }
       }
 
       out.push({
@@ -133,7 +147,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, 
         theme: t.theme || "日常",
         store: t.stores.length === 6 ? "全部6店" : t.stores.join("、"),
         image_file: "DEMO_NY_黑金跨年.jpg",
-        statusText: t.stage === "已导出" ? (t.user_edited ? "已导出·已改" : "已导出·自动") : t.stage === "已拦截" ? "已拦截" : t.stage,
+        statusText: t.stage === "已导出" ? (t.user_edited ? "待上架·已改" : "待上架·自动") : t.stage === "已拦截" ? "已拦截" : t.stage,
         statusCls: t.stage === "已导出" ? "g" : t.stage === "已拦截" ? "r" : "b",
         dwell: t.stage === "已导出" ? "已完成" : "自动推进中…",
         stuck: false,
@@ -321,9 +335,10 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, 
                 ) : (
                   colCards.map((card) => {
                     const isNew = highlightedIds.includes(card.id);
-                    const pub = publishedMap[card.id];
                     const origItem = items.find((it) => it.id === card.id);
-                    const canPublish = col.key === "已导出" && !card.isIntake && origItem?.decision === "pass" && !pub && Boolean(onRequestPublish);
+                    const pubCnt = ALL_STORES.filter((s) => publishEntries[`${card.id}__${s}`]?.status === "published").length;
+                    const ingCnt = ALL_STORES.filter((s) => publishEntries[`${card.id}__${s}`]?.status === "publishing").length;
+                    const canPublish = col.key === "已导出" && !card.isIntake && origItem?.decision === "pass" && pubCnt < 6 && ingCnt === 0 && Boolean(onRequestPublish);
                     return (
                     <button
                       key={card.id}
@@ -343,10 +358,10 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, 
                             </div>
                           </div>
                           <div className="tc-meta" style={{ marginTop: 6, fontSize: 12.5 }}>
-                            {card.theme} · {pub ? pub.store : card.store}
+                            {card.theme} · {pubCnt > 0 ? `已上架 ${pubCnt}/6 店` : card.store}
                           </div>
                           <div className="tc-card-row" style={{ marginTop: 4 }}>
-                            <span className="tc-dwell">{pub ? `已上架 ${pub.publishedAt.split(" ")[1] || pub.publishedAt}` : `停留 ${card.dwell}`}</span>
+                            <span className="tc-dwell">{pubCnt > 0 ? "会话内记录" : `停留 ${card.dwell}`}</span>
                             {canPublish && origItem && (
                               <span
                                 role="button"
@@ -355,10 +370,10 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, 
                                 style={{ padding: "3px 10px", fontSize: 11.5, borderRadius: 99 }}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onRequestPublish!([origItem], card.store);
+                                  onRequestPublish!([origItem]);
                                 }}
                               >
-                                自动上架
+                                {pubCnt > 0 ? "上架他店" : "自动上架"}
                               </span>
                             )}
                           </div>
@@ -423,7 +438,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishedMap = {}, 
                     <div className="field-wrap">
                       <label className="field-lbl">最终状态</label>
                       <select className="text-input rect-input" value={editStage} onChange={(e) => setEditStage(e.target.value as IntakeTask["stage"])}>
-                        <option value="已导出">已导出（上架）</option>
+                        <option value="已导出">待上架（已通过）</option>
                         <option value="人工审批">退回人工审批</option>
                         <option value="已拦截">已拦截（下架）</option>
                       </select>

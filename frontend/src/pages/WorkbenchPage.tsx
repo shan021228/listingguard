@@ -473,7 +473,7 @@ export function WorkbenchPage({
             { key: "类目", cls: "done", icon: "✓", title: "类目", sub: `${total - counts.blocked} 款`, tone: "" },
             { key: "定价", cls: "done", icon: "✓", title: "定价", sub: `${total - counts.blocked} 款`, tone: "" },
             { key: "审批", cls: counts.held ? "now" : "done", icon: counts.held ? "5" : "✓", title: "审批", sub: `待人工 ${counts.held}`, tone: "var(--amber)" },
-            { key: "导出", cls: "part", icon: "6", title: "导出", sub: `已上架 ${counts.exported}`, tone: "var(--green)" },
+            { key: "导出", cls: "part", icon: "6", title: "待上架", sub: `待上架 ${counts.exported}`, tone: "var(--green)" },
           ].map((st) => {
             const active = pipeFilter === st.key;
             return (
@@ -498,7 +498,7 @@ export function WorkbenchPage({
         </div>
         {pipeFilter && (
           <ProductMiniGrid
-            title={`流水线 · ${pipeFilter}`}
+            title={`流水线 · ${pipeFilter === "导出" ? "待上架" : pipeFilter}`}
             items={
               pipeFilter === "选品"
                 ? items
@@ -559,7 +559,7 @@ export function WorkbenchPage({
               onClick={() => setTodayFilter((p) => (p === "pass" ? null : "pass"))}
             >
               <div className="tv" style={{ color: "var(--green)" }}><CountUp value={counts.exported} /></div>
-              <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>已上架</div>
+              <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>待上架</div>
             </button>
             <button
               type="button"
@@ -580,7 +580,7 @@ export function WorkbenchPage({
           </div>
           {todayFilter && (
             <ProductMiniGrid
-              title={`今日成果 · ${todayFilter === "pass" ? "已上架" : todayFilter === "block" ? "拦截侵权" : "待人工"}`}
+              title={`今日成果 · ${todayFilter === "pass" ? "待上架" : todayFilter === "block" ? "拦截侵权" : "待人工"}`}
               items={items.filter((i) => i.decision === todayFilter)}
               onClose={() => setTodayFilter(null)}
             />
@@ -590,7 +590,7 @@ export function WorkbenchPage({
             <div style={{ flex: 1, minWidth: 160, display: "grid", gap: 4 }}>
               {[
                 { key: "block" as const, label: "已拦截", val: counts.blocked, color: "#e03a2f" },
-                { key: "pass" as const, label: "已上架", val: counts.exported, color: "#1d9e57" },
+                { key: "pass" as const, label: "待上架", val: counts.exported, color: "#1d9e57" },
                 { key: "hold" as const, label: "待人工", val: counts.held, color: "#e8a33d" },
               ].map((row) => (
                 <button key={row.key} className="legend-btn" onClick={() => onJumpFilter(row.key)}>

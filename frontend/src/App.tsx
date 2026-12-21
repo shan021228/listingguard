@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
-import { PublishModal, type PublishReceipt } from "./components/PublishModal";
+import { PublishModal, type StorePublishEntry } from "./components/PublishModal";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
 import { TaskCenterPage } from "./pages/TaskCenterPage";
@@ -23,8 +23,8 @@ export function App() {
   const [highlightedTaskIds, setHighlightedTaskIds] = useState<string[]>([]);
   const [shops, setShops] = useState<ShopCard[]>([]);
   const [focusedShop, setFocusedShop] = useState<string | null>(null);
-  const [publishedMap, setPublishedMap] = useState<Record<string, PublishReceipt>>({});
-  const [publishQueue, setPublishQueue] = useState<{ items: ProductItem[]; skipped: number; defaultStore?: string } | null>(null);
+  const [publishEntries, setPublishEntries] = useState<Record<string, StorePublishEntry>>({});
+  const [publishQueue, setPublishQueue] = useState<{ items: ProductItem[]; skipped: number } | null>(null);
 
   useEffect(() => {
     fetch("/snapshot.json")
@@ -44,7 +44,7 @@ export function App() {
         return {
           ...p,
           decision: rec.result === "通过" ? ("pass" as const) : ("block" as const),
-          stage_label: rec.result === "通过" ? "已导出" : p.stage_label,
+          stage_label: rec.result === "通过" ? "待上架" : p.stage_label,
         };
       }
       return p;
@@ -92,10 +92,20 @@ export function App() {
     }));
   };
 
-  const onOpenPublish = (list: ProductItem[], defaultStore?: string) => {
-    const eligible = list.filter((it) => it.decision === "pass" && !publishedMap[it.id]);
+  const onOpenPublish = (list: ProductItem[]) => {
+    const eligible = list.filter((it) => it.decision === "pass");
     const skipped = list.length - eligible.length;
-    setPublishQueue({ items: eligible, skipped, defaultStore });
+    setPublishQueue({ items: eligible, skipped });
+  };
+
+  const onUpdatePublishEntries = (entries: StorePublishEntry[]) => {
+    setPublishEntries((prev) => {
+      const next = { ...prev };
+      entries.forEach((e) => {
+        next[`${e.productId}__${e.store}`] = e;
+      });
+      return next;
+    });
   };
 
   if (!data) {
@@ -238,7 +248,7 @@ export function App() {
           <LibraryPage
             items={items}
             initialFilter={libFilter}
-            publishedMap={publishedMap}
+            publishEntries={publishEntries}
             onRequestPublish={onOpenPublish}
           />
         )}
@@ -247,7 +257,7 @@ export function App() {
             items={items}
             intakeTasks={intakeTasks}
             counts={counts}
-            publishedMap={publishedMap}
+            publishEntries={publishEntries}
             highlightedIds={highlightedTaskIds}
             onClearHighlight={() => setHighlightedTaskIds([])}
             onGoApproval={() => setActive("approval")}
@@ -307,17 +317,9 @@ export function App() {
         <PublishModal
           candidates={publishQueue.items}
           skippedCount={publishQueue.skipped}
-          defaultStore={publishQueue.defaultStore}
-          onConfirm={(receipts) => {
-            setPublishedMap((prev) => {
-              const next = { ...prev };
-              receipts.forEach((r) => {
-                next[r.productId] = r;
-              });
-              return next;
-            });
-          }}
-          onCancel={() => setPublishQueue(null)}
+          existingMap={publishEntries}
+          onUpdateEntries={onUpdatePublishEntries}
+          onClose={() => setPublishQueue(null)}
         />
       )}
     </div>

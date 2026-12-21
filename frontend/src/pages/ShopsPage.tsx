@@ -400,7 +400,7 @@ export function ShopsPage({
                   <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>{row["商品编号"]}</td>
                   <td>{row["标题"]}</td>
                   <td style={{ fontFamily: "var(--num)" }}>{row["价格（分）"]}</td>
-                  <td><span className="badge g">已导出</span></td>
+                  <td><span className="badge g">待上架</span></td>
                 </tr>
               ))}
             </tbody>

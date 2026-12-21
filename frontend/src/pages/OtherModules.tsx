@@ -2,15 +2,31 @@ import { useState } from "react";
 import { ProductMiniGrid } from "../components/ProductMiniGrid";
 import type { BootstrapData, DemoApprovalRecord, IntakeTask, ProductItem, ShopCard } from "../types";
 
+import type { StorePublishEntry } from "../components/PublishModal";
+import { ALL_STORES } from "../data/intake";
+
+function storePublishStats(productId: string, map: Record<string, StorePublishEntry>) {
+  let published = 0;
+  let publishing = 0;
+  let failed = 0;
+  ALL_STORES.forEach((s) => {
+    const st = map[`${productId}__${s}`]?.status;
+    if (st === "published") published += 1;
+    else if (st === "publishing") publishing += 1;
+    else if (st === "failed") failed += 1;
+  });
+  return { published, publishing, failed };
+}
+
 export function LibraryPage({
   items,
   initialFilter,
-  publishedMap = {},
+  publishEntries = {},
   onRequestPublish,
 }: {
   items: ProductItem[];
   initialFilter: "all" | "pass" | "block" | "hold";
-  publishedMap?: Record<string, { store: string; publishedAt: string; receiptId: string }>;
+  publishEntries?: Record<string, StorePublishEntry>;
   onRequestPublish?: (items: ProductItem[]) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "pass" | "block" | "hold">(initialFilter);
@@ -41,7 +57,15 @@ export function LibraryPage({
       </div>
       <div className="prod-grid">
         {visible.map((it) => {
-          const pub = publishedMap[it.id];
+          const st = storePublishStats(it.id, publishEntries);
+          const passBadge =
+            st.publishing > 0
+              ? `上架中`
+              : st.published > 0
+              ? `已上架 ${st.published}/6 店`
+              : st.failed > 0
+              ? `上架失败`
+              : "待上架";
           return (
           <button key={it.id} type="button" className={`prod-card ${it.decision}`} onClick={() => setDetail(it)}>
             <div className="pc-thumb">
@@ -50,12 +74,12 @@ export function LibraryPage({
             <div className="pc-meta">
               <div className="pc-line1">
                 <b>{it.id}</b>
-                <span className={`badge ${it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`} style={{ fontSize: 11, padding: "2px 9px" }}>
-                  {it.decision === "pass" ? (pub ? "已上架" : "待上架") : it.decision === "block" ? "已拦截" : "待人工"}
+                <span className={`badge ${it.decision === "pass" ? (st.failed > 0 ? "r" : st.publishing > 0 ? "b" : "g") : it.decision === "block" ? "r" : "a"}`} style={{ fontSize: 11, padding: "2px 9px" }}>
+                  {it.decision === "pass" ? passBadge : it.decision === "block" ? "已拦截" : "待人工"}
                 </span>
               </div>
               <div className="pc-line2">{it.theme || "通用"} · {it.style || "常规"}</div>
-              <div className="pc-line3">{pub ? `已发布至 ${pub.store} · ${pub.publishedAt}` : it.reason || it.stage_label}</div>
+              <div className="pc-line3">{it.decision === "pass" && st.published > 0 ? `已上架 ${st.published}/6 店（会话内记录）` : it.reason || it.stage_label}</div>
             </div>
           </button>
           );
@@ -71,13 +95,13 @@ export function LibraryPage({
             <img src={`/demo_images/${detail.image_file}`} alt={detail.id} style={{ width: "100%", maxHeight: 280, objectFit: "contain", background: "#f6f4fc", borderRadius: 16, marginTop: 12 }} />
             <p style={{ color: "var(--sub)", lineHeight: 1.65 }}><b>处置原因：</b>{detail.reason || "通过检查，已生成商品包，待人工确认上架。"}</p>
             {detail.package?.title && <p><b>生成标题：</b>{detail.package.title}</p>}
-            {publishedMap[detail.id] && (
+            {detail.decision === "pass" && storePublishStats(detail.id, publishEntries).published > 0 && (
               <p style={{ color: "var(--green)", fontWeight: 700 }}>
-                ✓ 已上架至 {publishedMap[detail.id].store} · {publishedMap[detail.id].publishedAt}（回执 {publishedMap[detail.id].receiptId}）
+                ✓ 已上架 {storePublishStats(detail.id, publishEntries).published}/6 店（演示模拟，刷新恢复待上架）
               </p>
             )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
-              {detail.decision === "pass" && !publishedMap[detail.id] && onRequestPublish && (
+              {detail.decision === "pass" && storePublishStats(detail.id, publishEntries).published < 6 && onRequestPublish && (
                 <button
                   type="button"
                   className="btn primary"
@@ -87,7 +111,7 @@ export function LibraryPage({
                     onRequestPublish([target]);
                   }}
                 >
-                  自动上架
+                  {storePublishStats(detail.id, publishEntries).published > 0 ? "上架至其他店" : "自动上架"}
                 </button>
               )}
               <button className="btn ghost" onClick={() => setDetail(null)}>关闭</button>
@@ -244,7 +268,7 @@ export function ApprovalPage({
                         {it.decision === "pass" ? "已通过" : "已拦截"}
                       </span>
                     </td>
-                    <td>{it.reason || "通过检查，已导出商品包。"}</td>
+                    <td>{it.reason || "通过检查，已生成商品包，待人工确认上架。"}</td>
                   </tr>
                 ))}
               </tbody>

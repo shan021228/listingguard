@@ -41,7 +41,7 @@ export function ProductMiniGrid({
                 <div className="pc-line1">
                   <b>{it.id}</b>
                   <span className={`badge ${it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`} style={{ fontSize: 10.5, padding: "2px 8px" }}>
-                    {it.decision === "pass" ? "已导出" : it.decision === "block" ? "已拦截" : "待人工"}
+                    {it.decision === "pass" ? "待上架" : it.decision === "block" ? "已拦截" : "待人工"}
                   </span>
                 </div>
                 <div className="pc-line2">{it.theme || "通用"} · {it.style || "常规"}</div>
@@ -66,13 +66,13 @@ export function ProductMiniGrid({
             />
             <div className="pill-row" style={{ marginTop: 12 }}>
               <span className={`badge ${detail.decision === "pass" ? "g" : detail.decision === "block" ? "r" : "a"}`}>
-                {detail.decision === "pass" ? "已导出" : detail.decision === "block" ? "已拦截" : "待人工"}
+                {detail.decision === "pass" ? "待上架" : detail.decision === "block" ? "已拦截" : "待人工"}
               </span>
               <span className="badge n">{detail.stage_label}</span>
               <span className="badge n">{detail.theme}</span>
             </div>
             <p style={{ color: "var(--sub)", lineHeight: 1.65, marginTop: 10 }}>
-              <b>原因：</b>{detail.reason || "通过检查，已导出商品包。"}
+              <b>原因：</b>{detail.reason || "通过检查，已生成商品包，待人工确认上架。"}
             </p>
           </div>
         </div>

@@ -1,183 +1,296 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ALL_STORES } from "../data/intake";
 import type { ProductItem } from "../types";
 
-export interface PublishReceipt {
+export interface StorePublishEntry {
   productId: string;
   store: string;
-  publishedAt: string;
-  receiptId: string;
+  status: "publishing" | "published" | "failed";
+  title: string;
+  priceYuan: number;
+  publishedAt?: string;
+  receiptId?: string;
+  error?: string;
+}
+
+export const STORE_META: Record<string, { label: string; prefix: string; delta: number }> = {
+  店1: { label: "节日主题店", prefix: "【节日热卖】", delta: 0 },
+  店2: { label: "日常家居店", prefix: "【家居装饰】", delta: 2 },
+  店3: { label: "派对布置店", prefix: "【派对必入】", delta: 4 },
+  店4: { label: "婚礼花艺店", prefix: "【氛围布置】", delta: 6 },
+  店5: { label: "摄影棚拍店", prefix: "【影棚精选】", delta: 3 },
+  店6: { label: "季节限定店", prefix: "【当季上新】", delta: 5 },
+};
+
+export function variantForStore(it: ProductItem, store: string): { title: string; priceYuan: number } {
+  const meta = STORE_META[store] || { label: store, prefix: "", delta: 0 };
+  const baseTitle = it.package?.title || `${it.theme}背景布 ${it.size || "150×200cm"}`;
+  const basePrice = it.cost_cents ? Math.max(18, Math.round((it.cost_cents / 100) * 2.2)) : 28;
+  return {
+    title: `${meta.prefix}${baseTitle}`,
+    priceYuan: basePrice + meta.delta,
+  };
 }
 
 interface Props {
   candidates: ProductItem[];
   skippedCount?: number;
-  defaultStore?: string;
-  onConfirm: (receipts: PublishReceipt[]) => void;
-  onCancel: () => void;
+  existingMap: Record<string, StorePublishEntry>;
+  onUpdateEntries: (entries: StorePublishEntry[]) => void;
+  onClose: () => void;
 }
 
-export function PublishModal({ candidates, skippedCount = 0, defaultStore, onConfirm, onCancel }: Props) {
-  const [store, setStore] = useState(defaultStore || ALL_STORES[0]);
-  const [phase, setPhase] = useState<"confirm" | "publishing" | "done">("confirm");
-  const [stepIdx, setStepIdx] = useState(0);
-  const [receipts, setReceipts] = useState<PublishReceipt[]>([]);
-
-  const eligible = candidates.filter((c) => c.decision === "pass");
+export function PublishModal({ candidates, skippedCount = 0, existingMap, onUpdateEntries, onClose }: Props) {
+  const eligible = useMemo(() => candidates.filter((c) => c.decision === "pass"), [candidates]);
   const totalSkipped = skippedCount + (candidates.length - eligible.length);
 
+  // Per-product, per-store checked state (default: all unpublished stores checked for single item; 店1 for batch)
+  const [checkedKeys, setCheckedKeys] = useState<string[]>(() => {
+    const out: string[] = [];
+    const defaultStores = eligible.length === 1 ? ALL_STORES : [ALL_STORES[0]];
+    eligible.forEach((it) => {
+      defaultStores.forEach((s) => {
+        const key = `${it.id}__${s}`;
+        if (existingMap[key]?.status !== "published" && existingMap[key]?.status !== "publishing") {
+          out.push(key);
+        }
+      });
+    });
+    return out;
+  });
+
+  const [phase, setPhase] = useState<"confirm" | "publishing" | "done">("confirm");
+  const [results, setResults] = useState<StorePublishEntry[]>([]);
+  const [retryingKey, setRetryingKey] = useState<string | null>(null);
+
+  const toggleKey = (key: string) => {
+    if (existingMap[key]?.status === "published" || existingMap[key]?.status === "publishing") return;
+    setCheckedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  };
+
   const handlePublish = async () => {
-    if (eligible.length === 0) return;
+    if (phase === "publishing" || checkedKeys.length === 0) return;
     setPhase("publishing");
-    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    setStepIdx(1);
-    await sleep(320);
-    setStepIdx(2);
-    await sleep(340);
-    setStepIdx(3);
-    await sleep(320);
-    const now = new Date().toLocaleString("zh-CN", { hour12: false });
-    const stamp = Date.now().toString().slice(-6);
-    const list: PublishReceipt[] = eligible.map((it, i) => ({
-      productId: it.id,
-      store,
+
+    const targets: StorePublishEntry[] = [];
+    checkedKeys.forEach((key) => {
+      // 防重复发布：已上架或上架中的款×店不再生成第二条记录
+      if (existingMap[key]?.status === "published" || existingMap[key]?.status === "publishing") return;
+      const [productId, store] = key.split("__");
+      const it = eligible.find((x) => x.id === productId);
+      if (!it || !store) return;
+      const v = variantForStore(it, store);
+      targets.push({
+        productId,
+        store,
+        status: "publishing",
+        title: v.title,
+        priceYuan: v.priceYuan,
+      });
+    });
+
+    if (targets.length === 0) {
+      setPhase("confirm");
+      return;
+    }
+
+    onUpdateEntries(targets);
+    setResults(targets);
+
+    await new Promise((r) => setTimeout(r, 650));
+
+    const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    const stamp = Date.now().toString().slice(-5);
+    const finalized: StorePublishEntry[] = targets.map((t, i) => ({
+      ...t,
+      status: "published",
       publishedAt: now,
-      receiptId: `SHN-${stamp}-${String(i + 1).padStart(2, "0")}`,
+      receiptId: `DEMO-${stamp}-${String(i + 1).padStart(2, "0")}`,
     }));
-    setReceipts(list);
+
+    setResults(finalized);
+    onUpdateEntries(finalized);
     setPhase("done");
-    onConfirm(list);
+  };
+
+  const handleRetryOne = async (entry: StorePublishEntry) => {
+    const key = `${entry.productId}__${entry.store}`;
+    setRetryingKey(key);
+    const running: StorePublishEntry = { ...entry, status: "publishing", error: undefined };
+    onUpdateEntries([running]);
+    setResults((prev) => prev.map((r) => (`${r.productId}__${r.store}` === key ? running : r)));
+    await new Promise((r) => setTimeout(r, 500));
+    const ok: StorePublishEntry = {
+      ...entry,
+      status: "published",
+      publishedAt: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      receiptId: `DEMO-${Date.now().toString().slice(-5)}-R`,
+      error: undefined,
+    };
+    onUpdateEntries([ok]);
+    setResults((prev) => prev.map((r) => (`${r.productId}__${r.store}` === key ? ok : r)));
+    setRetryingKey(null);
   };
 
   return (
-    <div className="scrim" onClick={phase === "publishing" ? undefined : onCancel}>
+    <div className="scrim" onClick={phase === "publishing" ? undefined : onClose}>
       <div
         className="modal"
-        style={{ width: "min(720px, 94vw)", maxHeight: "88vh", overflowY: "auto" }}
+        style={{ width: "min(780px, 95vw)", maxHeight: "88vh", overflowY: "auto" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>
             {phase === "done"
-              ? "发布完成 · 平台回执"
+              ? "上架回执（演示模拟）"
               : phase === "publishing"
-              ? "正在通过平台官方 API 发布…"
-              : `人工审核确认上架（${eligible.length} 款）`}
+              ? "上架中…正在提交至选定店铺"
+              : `发布前核对 · 确认上架（${eligible.length} 款）`}
           </h2>
           {phase !== "publishing" && (
-            <button className="btn ghost" style={{ padding: "5px 12px" }} onClick={onCancel}>✕</button>
+            <button type="button" className="btn ghost" style={{ padding: "5px 12px" }} onClick={onClose}>✕</button>
           )}
+        </div>
+
+        <div className="pill-row" style={{ marginBottom: 12 }}>
+          <span className="badge b">演示模拟 · 未接通真实 SHEIN API</span>
+          <span className="badge g">不收集店铺账号密码</span>
+          {totalSkipped > 0 && <span className="badge a">已跳过异常/拦截款 {totalSkipped} 款</span>}
         </div>
 
         {phase === "confirm" && (
           <>
-            <div className="pill-row" style={{ marginBottom: 12 }}>
-              <span className="badge b">发布通道：平台官方 API（演示模拟）</span>
-              {totalSkipped > 0 && (
-                <span className="badge a">已自动跳过异常/拦截款 {totalSkipped} 款</span>
-              )}
-              <span className="badge g">未经确认不会发布</span>
-            </div>
-
-            <div className="field-wrap" style={{ marginBottom: 12 }}>
-              <label className="field-lbl">目标上架店铺</label>
-              <div className="pill-row">
-                {ALL_STORES.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`pick-chip${store === s ? " active" : ""}`}
-                    onClick={() => setStore(s)}
+            <div style={{ display: "grid", gap: 12, maxHeight: 420, overflowY: "auto", marginBottom: 16 }}>
+              {eligible.map((it) => {
+                const publishedCount = ALL_STORES.filter((s) => existingMap[`${it.id}__${s}`]?.status === "published").length;
+                return (
+                  <div
+                    key={it.id}
+                    style={{
+                      padding: 12,
+                      borderRadius: 16,
+                      background: "rgba(246, 244, 252, 0.85)",
+                      border: "1px solid var(--line-soft)",
+                    }}
                   >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gap: 8, maxHeight: 320, overflowY: "auto", marginBottom: 16 }}>
-              {eligible.map((it) => (
-                <div
-                  key={it.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "10px 12px",
-                    borderRadius: 14,
-                    background: "rgba(246, 244, 252, 0.88)",
-                    border: "1px solid var(--line-soft)",
-                  }}
-                >
-                  <img
-                    src={`/demo_images/${it.image_file}`}
-                    alt={it.id}
-                    style={{ width: 72, height: 50, objectFit: "contain", background: "#fff", borderRadius: 10, padding: 2, flex: "0 0 72px" }}
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {it.id} · {it.package?.title || `${it.theme}背景布`}
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+                      <img
+                        src={`/demo_images/${it.image_file}`}
+                        alt={it.id}
+                        style={{ width: 68, height: 48, objectFit: "contain", background: "#fff", borderRadius: 10, padding: 2, flex: "0 0 68px" }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: 14 }}>{it.id} · {it.theme}背景布</div>
+                        <div style={{ fontSize: 12, color: "var(--sub)", fontWeight: 700, marginTop: 2 }}>
+                          已上架 {publishedCount}/6 店 · 状态仅存会话，刷新恢复待上架
+                        </div>
+                      </div>
+                      <span className="badge g">合规通过</span>
                     </div>
-                    <div style={{ fontSize: 12, color: "var(--sub)", fontWeight: 700, marginTop: 3 }}>
-                      店铺：{store} · 售价：{it.cost_cents ? `¥${(it.cost_cents / 100).toFixed(0)}` : "¥28"}
+
+                    <div style={{ display: "grid", gap: 6 }}>
+                      {ALL_STORES.map((store) => {
+                        const key = `${it.id}__${store}`;
+                        const existing = existingMap[key];
+                        const isPublished = existing?.status === "published";
+                        const isPublishing = existing?.status === "publishing";
+                        const isChecked = checkedKeys.includes(key);
+                        const v = variantForStore(it, store);
+                        return (
+                          <label
+                            key={key}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 10,
+                              padding: "7px 10px",
+                              borderRadius: 10,
+                              background: isPublished ? "rgba(18,154,82,.08)" : "#fff",
+                              border: isChecked ? "1.5px solid rgba(91,91,214,.55)" : "1px solid var(--line-soft)",
+                              cursor: isPublished || isPublishing ? "not-allowed" : "pointer",
+                              opacity: isPublished ? 0.78 : 1,
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isPublished || isChecked}
+                              disabled={isPublished || isPublishing}
+                              onChange={() => toggleKey(key)}
+                            />
+                            <span style={{ fontWeight: 800, fontSize: 12.5, flex: "0 0 98px" }}>
+                              {store} · {STORE_META[store]?.label}
+                            </span>
+                            <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {v.title}
+                            </span>
+                            <span style={{ fontFamily: "var(--num)", fontWeight: 800, color: "var(--blue)", fontSize: 13 }}>
+                              ¥{v.priceYuan}
+                            </span>
+                            <span className={`badge ${isPublished ? "g" : isPublishing ? "b" : "n"}`} style={{ fontSize: 10.5, padding: "2px 7px" }}>
+                              {isPublished ? "已上架" : isPublishing ? "上架中" : "待上架"}
+                            </span>
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
-                  <span className="badge g" style={{ flex: "0 0 auto" }}>合规通过</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-              <button type="button" className="btn ghost" onClick={onCancel}>取消</button>
-              <button type="button" className="btn primary" disabled={eligible.length === 0} onClick={handlePublish}>
-                确认上架（{eligible.length} 款）
+              <button type="button" className="btn ghost" onClick={onClose}>取消</button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={checkedKeys.length === 0}
+                onClick={handlePublish}
+              >
+                确认上架（{checkedKeys.length} 条店款）
               </button>
             </div>
           </>
         )}
 
-        {phase === "publishing" && (
-          <div className="verify-list" style={{ margin: "8px 0 12px" }}>
-            {[
-              "连接平台官方授权 API",
-              `校验 ${store} 上架权限与类目`,
-              `提交 ${eligible.length} 款商品包并等待回执`,
-            ].map((label, i) => {
-              const st = stepIdx > i + 1 ? "pass" : stepIdx === i + 1 ? "running" : "idle";
-              return (
-                <div key={label} className={`verify-item ${st}`}>
-                  <span className="verify-ico">{st === "pass" ? "✓" : st === "running" ? "…" : i + 1}</span>
-                  <div style={{ flex: 1, fontWeight: 800, fontSize: 13.5 }}>{label}</div>
-                  <span className={`badge ${st === "pass" ? "g" : st === "running" ? "b" : "n"}`}>
-                    {st === "pass" ? "完成" : st === "running" ? "执行中" : "等待"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {phase === "done" && (
+        {(phase === "publishing" || phase === "done") && (
           <>
-            <div className="glass" style={{ padding: 14, background: "var(--green-bg)", border: "1px solid rgba(18,154,82,.3)", marginBottom: 14 }}>
-              <b style={{ color: "var(--green)", fontSize: 14.5 }}>
-                ✓ 已成功上架 {receipts.length} 款至 {store}（演示模拟回执）
-              </b>
-            </div>
-            <div style={{ display: "grid", gap: 6, maxHeight: 280, overflowY: "auto", marginBottom: 14 }}>
-              {receipts.map((r) => (
-                <div key={r.receiptId} className="todo-row" style={{ fontSize: 13 }}>
-                  <b style={{ fontFamily: "var(--num)" }}>{r.productId}</b>
-                  <span className="badge g">已上架</span>
-                  <span style={{ color: "var(--sub)", fontWeight: 700 }}>{r.store}</span>
-                  <span style={{ color: "var(--faint)", fontFamily: "var(--num)", marginLeft: "auto" }}>
-                    {r.receiptId} · {r.publishedAt}
-                  </span>
-                </div>
-              ))}
+            <div style={{ display: "grid", gap: 8, maxHeight: 340, overflowY: "auto", marginBottom: 14 }}>
+              {results.map((r) => {
+                const key = `${r.productId}__${r.store}`;
+                return (
+                  <div key={key} className="todo-row" style={{ fontSize: 13 }}>
+                    <b style={{ fontFamily: "var(--num)" }}>{r.productId}</b>
+                    <span className="badge b">{r.store}</span>
+                    <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "var(--sub)", fontWeight: 700 }}>
+                      {r.title} · ¥{r.priceYuan}
+                    </span>
+                    <span className={`badge ${r.status === "published" ? "g" : r.status === "failed" ? "r" : "b"}`}>
+                      {r.status === "published" ? "已上架" : r.status === "failed" ? "上架失败" : "上架中"}
+                    </span>
+                    {r.status === "published" && (
+                      <span style={{ color: "var(--faint)", fontFamily: "var(--num)", fontSize: 11.5 }}>
+                        {r.receiptId} · {r.publishedAt}
+                      </span>
+                    )}
+                    {r.status === "failed" && (
+                      <button
+                        type="button"
+                        className="btn primary"
+                        style={{ padding: "4px 10px", fontSize: 11.5 }}
+                        disabled={retryingKey === key}
+                        onClick={() => handleRetryOne(r)}
+                      >
+                        {retryingKey === key ? "重试中…" : "重试该店"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button type="button" className="btn primary" onClick={onCancel}>完成</button>
+              <button type="button" className="btn primary" disabled={phase === "publishing"} onClick={onClose}>
+                {phase === "publishing" ? "上架中…" : "完成"}
+              </button>
             </div>
           </>
         )}
