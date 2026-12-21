@@ -24,13 +24,23 @@ interface TavilyResponse {
 }
 
 const THEME_EN: Record<string, string> = {
-  新年: "new year happy new year",
-  圣诞节: "christmas xmas",
-  万圣节: "halloween",
-  生日: "happy birthday",
+  新年: "happy new year party",
+  圣诞节: "christmas party",
+  万圣节: "halloween party",
+  生日: "happy birthday party",
   婚礼花墙: "wedding floral",
   日常: "photography",
 };
+
+const THEME_MUST_MATCH: Record<string, RegExp> = {
+  新年: /new\s*year|nye|2025|2026|2027|countdown|firework|champagne|chinese\s*new|lunar/i,
+  圣诞节: /christmas|xmas|santa|snowman|snow|gingerbread|reindeer|holiday/i,
+  万圣节: /halloween|pumpkin|witch|ghost|bat|spooky|haunted|skull/i,
+  生日: /birthday|bday|balloon|happy\s*b/i,
+  婚礼花墙: /wedding|floral|flower|rose|bridal/i,
+};
+
+const DIGITAL_NOISE = /\b(digital|instant\s*download|png|jpg|jpeg|overlay|old\s*master|photoshop|bundle|pack\s+of\s+\d+\s+backgrounds?)\b/i;
 
 const COLOR_EN: Record<string, string> = {
   红色: "red",
@@ -153,7 +163,7 @@ export default async function handler(req: any, res: any) {
             "X-API-KEY": serperKey,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ q, gl: "us", hl: "en", num: 15 }),
+          body: JSON.stringify({ q, gl: "us", hl: "en", num: 20 }),
         });
         if (!sr.ok) continue;
 
@@ -185,6 +195,13 @@ export default async function handler(req: any, res: any) {
             };
           })
           .filter((it) => it.image_url && it.url)
+          .filter((it) => !DIGITAL_NOISE.test(it.title))
+          .filter((it) => {
+            if (theme && THEME_MUST_MATCH[theme]) {
+              return THEME_MUST_MATCH[theme].test(it.title);
+            }
+            return true;
+          })
           .filter((it) => {
             if (priceMax === null) return true;
             return !it.price_estimated && it.price_yuan <= priceMax;
