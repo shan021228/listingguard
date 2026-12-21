@@ -44,7 +44,8 @@ export function WorkbenchPage({
   const [chatCtx, setChatCtx] = useState<{ theme: string | null; priceMax: number | null; excludeIds: string[]; lastCandidates: CandidateItem[] }>({
     theme: null, priceMax: null, excludeIds: [], lastCandidates: [],
   });
-  const [targetStores, setTargetStores] = useState<string[]>([...ALL_STORES]);
+  const [targetStores, setTargetStores] = useState<string[]>([ALL_STORES[0]]);
+  const [storeSelectMode, setStoreSelectMode] = useState<"single" | "multi">("single");
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [upTitle, setUpTitle] = useState("");
   const [upMaterial, setUpMaterial] = useState("涤纶");
@@ -61,6 +62,10 @@ export function WorkbenchPage({
   const allocatedTotal = shops.reduce((acc, s) => acc + s.allocated, 0);
 
   const toggleStore = (sid: string) => {
+    if (storeSelectMode === "single") {
+      setTargetStores([sid]);
+      return;
+    }
     setTargetStores((prev) =>
       prev.includes(sid) ? (prev.length > 1 ? prev.filter((x) => x !== sid) : prev) : [...prev, sid]
     );
@@ -274,16 +279,43 @@ export function WorkbenchPage({
                         <>
                           <div className="pill-row" style={{ marginTop: 10 }}>
                             <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--sub)" }}>上架店铺：</span>
+                            <button
+                              type="button"
+                              className={`pick-chip${storeSelectMode === "single" ? " active" : ""}`}
+                              onClick={() => {
+                                setStoreSelectMode("single");
+                                setTargetStores((p) => [p[0] || ALL_STORES[0]]);
+                              }}
+                            >
+                              单选
+                            </button>
+                            <button
+                              type="button"
+                              className={`pick-chip${storeSelectMode === "multi" ? " active" : ""}`}
+                              onClick={() => setStoreSelectMode("multi")}
+                            >
+                              多选
+                            </button>
                             {ALL_STORES.map((sid) => (
                               <button
                                 key={sid}
+                                type="button"
                                 className={`pick-chip${targetStores.includes(sid) ? " active" : ""}`}
                                 onClick={() => toggleStore(sid)}
                               >
                                 {sid}
                               </button>
                             ))}
-                            <button className="pick-chip" onClick={() => setTargetStores([...ALL_STORES])}>全部6店</button>
+                            <button
+                              type="button"
+                              className={`pick-chip${targetStores.length === 6 ? " active" : ""}`}
+                              onClick={() => {
+                                setStoreSelectMode("multi");
+                                setTargetStores([...ALL_STORES]);
+                              }}
+                            >
+                              全部6店
+                            </button>
                           </div>
                           <div className="cand-grid">
                             {m.candidates.map((c) => {

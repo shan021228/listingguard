@@ -36,9 +36,10 @@ export function App() {
       });
   }, []);
 
-  const items = useMemo(() => {
+  // 统一数据源：50 款基线 + 会话内新建上新任务（全部计入总数、流水线、商品库、审批中心）
+  const items = useMemo<ProductItem[]>(() => {
     if (!data) return [];
-    return data.products.map((p) => {
+    const base = data.products.map((p) => {
       const rec = approvals[p.id];
       if (rec && p.decision === "hold") {
         return {
@@ -49,7 +50,43 @@ export function App() {
       }
       return p;
     });
-  }, [data, approvals]);
+    const added: ProductItem[] = intakeTasks.map((t) => {
+      const rec = approvals[t.id];
+      const baseDecision: "hold" | "pass" | "block" =
+        t.stage === "已导出" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
+      const decision: "hold" | "pass" | "block" = rec
+        ? rec.result === "通过"
+          ? "pass"
+          : "block"
+        : baseDecision;
+      const stageLabel =
+        decision === "pass"
+          ? "待上架"
+          : decision === "block"
+          ? "已拦截"
+          : "人工审批";
+      return {
+        id: t.id,
+        group: "intake",
+        expected: decision,
+        decision,
+        risk_level: t.risk,
+        stage: "intake",
+        stage_label: stageLabel,
+        status_label: stageLabel,
+        risk_badge: t.risk === "medium" ? "中风险" : "低风险",
+        reason: `${t.title}${t.price_yuan ? ` · ¥${t.price_yuan}` : ""} · ${t.note}`,
+        theme: t.theme || "日常",
+        style: t.source,
+        size: "150×200 cm",
+        material: "涤纶",
+        cost_cents: t.price_yuan ? Math.round((t.price_yuan * 100) / 2.2) : 1200,
+        image_file: "DEMO_NY_黑金跨年.jpg",
+        package: { title: t.title },
+      };
+    });
+    return [...added, ...base];
+  }, [data, approvals, intakeTasks]);
 
   const counts = useMemo(
     () => ({
@@ -60,19 +97,19 @@ export function App() {
     [items]
   );
 
-  // 实时联动：会话内「已导出」的上新任务自动计入对应店铺的上架数量、进度环与时间线
+  // 实时联动：仅「上架回执为 published」的 款×店 计入对应店铺的上架数量、进度环与时间线
   const liveShops = useMemo(() => {
-    const exportedTasks = intakeTasks.filter((t) => t.stage === "已导出");
-    if (exportedTasks.length === 0) return shops;
+    const publishedList = Object.values(publishEntries).filter((e) => e.status === "published");
+    if (publishedList.length === 0) return shops;
     return shops.map((s) => {
-      const hits = exportedTasks.filter((t) => t.stores.includes(s.id));
+      const hits = publishedList.filter((e) => e.store === s.id);
       if (hits.length === 0) return s;
       const newAllocated = s.allocated + hits.length;
-      const newEvents = hits.map((t) => ({
-        time: t.created_at,
+      const newEvents = hits.map((e) => ({
+        time: e.publishedAt || "",
         tone: "green" as const,
-        title: `新上架：${t.title}`,
-        detail: `${t.source}${t.user_edited ? " · 已手动调整" : " · 自动审批通过"}`,
+        title: `已上架：${e.productId}`,
+        detail: `${e.title} · 回执 ${e.receiptId}（演示模拟）`,
       }));
       return {
         ...s,
@@ -81,15 +118,27 @@ export function App() {
         events: [...newEvents, ...s.events],
       };
     });
-  }, [shops, intakeTasks]);
+  }, [shops, publishEntries]);
 
   const onApprove = (id: string, result: "通过" | "驳回") => {
-    const orig = data?.products.find((p) => p.id === id);
-    if (!orig || orig.decision !== "hold") return; // 合规红线：高风险拦截款不可放行
+    const target = items.find((p) => p.id === id);
+    if (!target || target.decision !== "hold") return; // 合规红线：高风险拦截款不可放行
     setApprovals((prev) => ({
       ...prev,
       [id]: { product_id: id, result, approver: "运营审批人", reason: "", decided_at: new Date().toLocaleTimeString("zh-CN", { hour12: false }) },
     }));
+    // Sync intakeTask stage if this ID belongs to a newly confirmed intake item
+    setIntakeTasks((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              stage: result === "通过" ? "已导出" : "已拦截",
+              note: result === "通过" ? "人工审批通过，待确认上架" : "人工审批驳回",
+            }
+          : t
+      )
+    );
   };
 
   const onOpenPublish = (list: ProductItem[]) => {
@@ -137,33 +186,16 @@ export function App() {
             onApprove={onApprove}
             onResetApprovals={() => setApprovals({})}
             onCreateTasks={(ts) => {
-              setIntakeTasks((prev) => [...ts, ...prev]);
-              setHighlightedTaskIds(ts.map((t) => t.id));
-              setActive("tasks");
-              // 自动推进完整流水线：合规预检 → 类目属性 → 定价 → 人工审批 → 已导出（自动审批）
-              const ids = new Set(ts.map((t) => t.id));
-              const stages: Array<{ stage: IntakeTask["stage"]; delay: number; note?: string; auto?: boolean }> = [
-                { stage: "类目属性", delay: 320 },
-                { stage: "定价", delay: 640 },
-                { stage: "人工审批", delay: 960 },
-                { stage: "已导出", delay: 1320, note: "自动审批通过 · 已生成最终商品包，不满意可随时修改", auto: true },
-              ];
-              stages.forEach(({ stage, delay, note, auto }) => {
-                window.setTimeout(() => {
-                  setIntakeTasks((prev) =>
-                    prev.map((t) =>
-                      ids.has(t.id) && !t.user_edited
-                        ? {
-                            ...t,
-                            stage,
-                            note: note ?? t.note,
-                            auto_approved: auto ? true : t.auto_approved,
-                          }
-                        : t
-                    )
-                  );
-                }, delay);
-              });
+              // 禁止自动审批绕过：新品确认上新后必须进入「人工审批」（审批中心）
+              const queued: IntakeTask[] = ts.map((t) => ({
+                ...t,
+                stage: "人工审批",
+                human_node: "人工审批",
+                note: t.note ? `${t.note} · 待人工审批` : "已进入审批中心，等待人工通过/驳回",
+              }));
+              setIntakeTasks((prev) => [...queued, ...prev]);
+              setHighlightedTaskIds(queued.map((t) => t.id));
+              setActive("approval");
             }}
             onOpenShop={(sid) => {
               setFocusedShop(sid);

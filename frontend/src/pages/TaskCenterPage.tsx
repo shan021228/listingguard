@@ -4,17 +4,18 @@ import type { IntakeTask, ProductItem } from "../types";
 
 import type { StorePublishEntry } from "../components/PublishModal";
 
-type ColKey = "人工审批" | "已导出" | "已拦截";
+type ColKey = "人工审批" | "待上架" | "已上架" | "已拦截";
 
 const COL_LABEL: Record<ColKey, string> = {
   人工审批: "人工审批",
-  已导出: "待上架",
+  待上架: "待上架",
+  已上架: "已上架",
   已拦截: "已拦截",
 };
 
 const COLUMNS: Array<{ key: ColKey; color: string }> = [
   { key: "人工审批", color: "#e8a33d" },
-  { key: "已导出", color: "#129a52" },
+  { key: "待上架", color: "#129a52" },
   { key: "已拦截", color: "#e03a2f" },
 ];
 
@@ -84,13 +85,20 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
   };
 
   const cards = useMemo<KanbanCard[]>(() => {
-    const out: KanbanCard[] = [];
+    const intakeMap = new Map(intakeTasks.map((t) => [t.id, t]));
+    return items.map((it, idx) => {
+      const intake = intakeMap.get(it.id);
+      const store = intake
+        ? intake.stores.length === 6
+          ? "全部6店"
+          : intake.stores.join("、")
+        : ALL_STORES[idx % ALL_STORES.length];
+      const pubCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "published").length;
+      const ingCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "publishing").length;
+      const failCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "failed").length;
 
-    // 50 款主数据（进行中 8 / 已导出 18 / 已拦截 24，合计 50）
-    items.forEach((it, idx) => {
-      const store = ALL_STORES[idx % ALL_STORES.length];
-      let col: ColKey = "已导出";
-      let statusText = "已导出";
+      let col: ColKey = "待上架";
+      let statusText = "待上架";
       let statusCls: "g" | "r" | "a" | "b" = "g";
       let stuck = false;
 
@@ -103,26 +111,22 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         statusText = "待人工";
         statusCls = "a";
         stuck = it.stage === "material_missing" || it.stage === "size_unit" || it.stage === "season_window";
-      } else {
-        const pubCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "published").length;
-        const ingCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "publishing").length;
-        const failCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "failed").length;
-        if (ingCnt > 0) {
-          statusText = "上架中";
-          statusCls = "b";
-        } else if (pubCnt > 0) {
-          statusText = `已上架 ${pubCnt}/6 店`;
-          statusCls = "g";
-        } else if (failCnt > 0) {
-          statusText = "上架失败";
-          statusCls = "r";
-        } else {
-          statusText = "待上架";
-          statusCls = "g";
-        }
+      } else if (pubCnt > 0) {
+        // 已人工确认上架 → 迁出「待上架」列进入「已上架」
+        col = "已上架";
+        statusText = `已上架 ${pubCnt}/6 店`;
+        statusCls = "g";
+      } else if (ingCnt > 0) {
+        col = "待上架";
+        statusText = "上架中";
+        statusCls = "b";
+      } else if (failCnt > 0) {
+        col = "待上架";
+        statusText = "上架失败";
+        statusCls = "r";
       }
 
-      out.push({
+      return {
         id: it.id,
         col,
         theme: it.theme || "—",
@@ -130,42 +134,21 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         image_file: it.image_file,
         statusText,
         statusCls,
-        dwell: dwellFor(it, idx),
+        dwell: intake ? "刚刚" : dwellFor(it, idx),
         stuck,
-        reason: it.reason || "已通过全部合规检查并完成导出。",
+        reason: it.reason || "已通过全部合规检查，待人工确认上架。",
         isHold: it.decision === "hold",
-        stageLabel: it.stage_label,
-      });
+        isIntake: Boolean(intake),
+        intakeId: intake?.id,
+        stageLabel: col,
+        title: intake?.title || it.package?.title,
+        priceYuan: intake?.price_yuan,
+        stores: intake?.stores,
+        autoApproved: intake?.auto_approved,
+        userEdited: intake?.user_edited,
+      };
     });
-
-    // 会话内新建任务（自动审批直达已导出；用户不满意可随时编辑修改）
-    intakeTasks.forEach((t) => {
-      const col: ColKey = t.stage === "已导出" ? "已导出" : t.stage === "已拦截" ? "已拦截" : "人工审批";
-      out.unshift({
-        id: t.id,
-        col,
-        theme: t.theme || "日常",
-        store: t.stores.length === 6 ? "全部6店" : t.stores.join("、"),
-        image_file: "DEMO_NY_黑金跨年.jpg",
-        statusText: t.stage === "已导出" ? (t.user_edited ? "待上架·已改" : "待上架·自动") : t.stage === "已拦截" ? "已拦截" : t.stage,
-        statusCls: t.stage === "已导出" ? "g" : t.stage === "已拦截" ? "r" : "b",
-        dwell: t.stage === "已导出" ? "已完成" : "自动推进中…",
-        stuck: false,
-        reason: t.note,
-        isHold: false,
-        isIntake: true,
-        intakeId: t.id,
-        stageLabel: t.stage,
-        title: t.title,
-        priceYuan: t.price_yuan,
-        stores: t.stores,
-        autoApproved: t.auto_approved,
-        userEdited: t.user_edited,
-      });
-    });
-
-    return out;
-  }, [items, intakeTasks]);
+  }, [items, intakeTasks, publishEntries]);
 
   const filtered = useMemo(() => {
     return cards.filter((c) => {
@@ -176,8 +159,9 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
     });
   }, [cards, storeFilter, stageFilter, onlyStuck]);
 
-  // 进行中 = counts.held（严格 8，不是 20）；8 + 18 + 24 = 50
   const inProgressCount = counts.held;
+  const readyCount = cards.filter((c) => c.col === "待上架").length;
+  const publishedCount = cards.filter((c) => c.col === "已上架").length;
   const stuckCount = items.filter(
     (it) =>
       it.decision === "hold" &&
@@ -204,14 +188,26 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         <div className="tc-sum-sep" />
         <button
           type="button"
-          className={`tc-sum-btn${stageFilter === "已导出" ? " active" : ""}`}
+          className={`tc-sum-btn${stageFilter === "待上架" ? " active" : ""}`}
           onClick={() => {
             setOnlyStuck(false);
-            setStageFilter((p) => (p === "已导出" ? "全部" : "已导出"));
+            setStageFilter((p) => (p === "待上架" ? "全部" : "待上架"));
           }}
         >
-          <span className="tc-sum-val" style={{ color: "var(--green)" }}>{counts.exported}</span>
+          <span className="tc-sum-val" style={{ color: "var(--green)" }}>{readyCount}</span>
           <span className="tc-sum-lbl">待上架</span>
+        </button>
+        <div className="tc-sum-sep" />
+        <button
+          type="button"
+          className={`tc-sum-btn${stageFilter === "已上架" ? " active" : ""}`}
+          onClick={() => {
+            setOnlyStuck(false);
+            setStageFilter((p) => (p === "已上架" ? "全部" : "已上架"));
+          }}
+        >
+          <span className="tc-sum-val" style={{ color: "var(--blue)" }}>{publishedCount}</span>
+          <span className="tc-sum-lbl">已上架</span>
         </button>
         <div className="tc-sum-sep" />
         <button
@@ -278,7 +274,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         </select>
 
         <div className="seg-toggle" style={{ marginLeft: 0 }}>
-          {(["全部", "人工审批", "已导出", "已拦截"] as const).map((st) => (
+          {(["全部", "人工审批", "待上架", "已上架", "已拦截"] as const).map((st) => (
             <button
               key={st}
               className={stageFilter === st ? "active" : ""}
@@ -294,9 +290,13 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         </span>
       </div>
 
-      {/* 三列等宽看板：人工审批 8 / 已导出 18 / 已拦截 24 */}
+      {/* 三列等宽看板：人工审批 / 待上架（切到已上架筛选时展示已上架） / 已拦截 */}
       <div className="tc-board-3">
-        {COLUMNS.map((col) => {
+        {COLUMNS.map((baseCol) => {
+          const col =
+            baseCol.key === "待上架" && stageFilter === "已上架"
+              ? { key: "已上架" as ColKey, color: "#5b5bd6" }
+              : baseCol;
           const colCards = filtered.filter((c) => c.col === col.key);
           return (
             <div key={col.key} className="tc-col-3">
@@ -313,7 +313,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
                   <b>{COL_LABEL[col.key]}</b>
                   <span style={{ marginLeft: "auto", fontFamily: "var(--num)", fontSize: 12, fontWeight: 800, background: "rgba(90,100,160,.12)", color: "var(--sub)", padding: "2px 9px", borderRadius: 99 }}>{colCards.length}</span>
                 </button>
-                {col.key === "已导出" && onRequestPublish && (
+                {col.key === "待上架" && onRequestPublish && (
                   <button
                     type="button"
                     className="btn primary"
@@ -338,7 +338,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
                     const origItem = items.find((it) => it.id === card.id);
                     const pubCnt = ALL_STORES.filter((s) => publishEntries[`${card.id}__${s}`]?.status === "published").length;
                     const ingCnt = ALL_STORES.filter((s) => publishEntries[`${card.id}__${s}`]?.status === "publishing").length;
-                    const canPublish = col.key === "已导出" && !card.isIntake && origItem?.decision === "pass" && pubCnt < 6 && ingCnt === 0 && Boolean(onRequestPublish);
+                    const canPublish = (col.key === "待上架" || col.key === "已上架") && origItem?.decision === "pass" && pubCnt < 6 && ingCnt === 0 && Boolean(onRequestPublish);
                     return (
                     <button
                       key={card.id}
