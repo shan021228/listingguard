@@ -28,9 +28,9 @@ from intake_service import (ALL_STORES, PIPELINE_STAGES, advance_intake_task,
                             create_sourcing_tasks, create_upload_task,
                             format_extracted_fields, handle_intake_message,
                             intake_stage_badge)
-from shop_state import (PLATFORMS, bind_demo_shop, init_shop_state,
-                        merged_shop_cards, toggle_shop_enabled,
-                        update_shop_position)
+from shop_state import (PLATFORMS, batch_set_enabled, batch_update_position,
+                        bind_demo_shop, init_shop_state, merged_shop_cards,
+                        toggle_shop_enabled, update_shop_position)
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "output" / "products.db"
@@ -114,7 +114,11 @@ def get_shop_state(db):
 
 def get_shop_cards(db):
     state, slots = get_shop_state(db)
-    return merged_shop_cards(state, slots), state, slots
+    snap = load_results()
+    raw_items = snap["items"] if snap else []
+    eff_items = effective_items(raw_items)
+    cnts = count_statuses(eff_items)
+    return merged_shop_cards(state, slots, blocked_total=cnts["blocked"], held_total=cnts["held"]), state, slots
 
 
 def _store_picker(key_prefix):
@@ -920,29 +924,135 @@ def compliance_page():
         st.info("尚无带来源引用的合规记录。")
 
 
-@st.dialog("绑定店铺")
+@st.dialog("绑定店铺 · 四步向导", width="large")
 def bind_shop_dialog(current_state):
-    """店铺绑定预留窗口：云端演示版生成占位店铺卡，真实版走平台官方 API 授权。"""
-    st.markdown(
-        '<span class="lg-pill lg-pill-yellow">演示绑定流程 · 不填真密钥、不调外部接口</span>'
-        if DEMO_READONLY
-        else '<span class="lg-pill lg-pill-purple">官方 API 授权入口（密钥加密存储不进仓库）</span>',
-        unsafe_allow_html=True,
+    """店铺绑定四步向导：选平台 → 填信息 → 授权验证 → 确认完成。"""
+    st.session_state.setdefault("bind_step", 1)
+    st.session_state.setdefault("bind_draft", {"platform": PLATFORMS[0], "name": "", "position": "", "daily_cap": 20})
+    step = int(st.session_state["bind_step"])
+    draft = dict(st.session_state["bind_draft"])
+
+    labels = ("1 选平台", "2 填信息", "3 授权验证", "4 确认完成")
+    steps_html = "".join(
+        f'<div class="lg-wiz-step {"done" if i < step else ("now" if i == step else "")}">{lbl}</div>'
+        for i, lbl in enumerate(labels, 1)
     )
-    platform = st.selectbox("选择平台", list(PLATFORMS), key="bind_platform")
-    shop_name = st.text_input("店铺名称（可选）", key="bind_shop_name", placeholder=f"如：北美{platform}旗舰店")
-    position = st.text_input("定位标签（占位，可选）", key="bind_shop_pos", placeholder="如：节日派对 / 爆款引流")
-    st.caption("真实版将跳转平台官方 OAuth/API 授权页，凭据加密存储于本地密钥库，绝不写入代码仓库。")
-    if st.button("确认绑定（演示）" if DEMO_READONLY else "发起官方授权", key="bind_confirm_btn", type="primary", width="stretch"):
-        updated, new_id = bind_demo_shop(
-            current_state,
-            platform=platform,
-            name=shop_name,
-            position=position,
+    st.markdown(f'<div class="lg-wizard-steps">{steps_html}</div>', unsafe_allow_html=True)
+
+    if step == 1:
+        st.markdown('<span class="lg-pill lg-pill-purple">步骤 1 / 4 · 选择目标电商平台</span>', unsafe_allow_html=True)
+        draft["platform"] = st.radio(
+            "选择平台",
+            list(PLATFORMS),
+            index=list(PLATFORMS).index(draft["platform"]) if draft["platform"] in PLATFORMS else 0,
+            horizontal=True,
+            key="wiz_platform",
         )
-        st.session_state["shop_state"] = updated
-        st.session_state["selected_shop"] = new_id
-        st.rerun()
+        st.session_state["bind_draft"] = draft
+        _, n_col = st.columns([3, 1])
+        if n_col.button("下一步 →", key="wiz_next_1", type="primary", width="stretch"):
+            st.session_state["bind_step"] = 2
+            st.rerun(scope="fragment")
+
+    elif step == 2:
+        st.markdown(f'<span class="lg-pill lg-pill-purple">步骤 2 / 4 · 填写 {escape(draft["platform"])} 店铺信息</span>', unsafe_allow_html=True)
+        draft["name"] = st.text_input("店铺名称", value=draft["name"], placeholder=f"如：北美{draft['platform']}节日店", key="wiz_name")
+        c1, c2 = st.columns(2)
+        draft["position"] = c1.text_input("定位标签（占位）", value=draft["position"], placeholder="如：万圣爆款 / 日常引流", key="wiz_pos")
+        draft["daily_cap"] = c2.number_input("日上新目标", min_value=5, max_value=100, value=int(draft["daily_cap"]), step=5, key="wiz_cap")
+        st.session_state["bind_draft"] = draft
+        b_col, _, n_col = st.columns([1, 2, 1])
+        if b_col.button("← 上一步", key="wiz_prev_2", width="stretch"):
+            st.session_state["bind_step"] = 1
+            st.rerun(scope="fragment")
+        if n_col.button("下一步 →", key="wiz_next_2", type="primary", width="stretch"):
+            st.session_state["bind_step"] = 3
+            st.rerun(scope="fragment")
+
+    elif step == 3:
+        st.markdown(
+            '<span class="lg-pill lg-pill-yellow">步骤 3 / 4 · 演示授权验证（不填真密钥、不调外部接口）</span>'
+            if DEMO_READONLY
+            else '<span class="lg-pill lg-pill-purple">步骤 3 / 4 · 官方 API OAuth 授权</span>',
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            f'<div class="lg-timeline-card" style="margin:10px 0;">'
+            f'<div class="lg-tl-row"><span class="lg-tl-dot green"></span><div><div class="lg-tl-title">{escape(draft["platform"])} 官方授权通道已预留</div>'
+            f'<div class="lg-tl-meta">正式版跳转官方 OAuth 授权页，密钥加密存储于本地环境，绝不写入仓库。</div></div></div>'
+            f'<div class="lg-tl-row"><span class="lg-tl-dot purple"></span><div><div class="lg-tl-title">云端演示模式自动跳过密钥校验</div>'
+            f'<div class="lg-tl-meta">仅在会话内生成占位店铺卡并标注「演示绑定」。</div></div></div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+        b_col, _, n_col = st.columns([1, 2, 1])
+        if b_col.button("← 上一步", key="wiz_prev_3", width="stretch"):
+            st.session_state["bind_step"] = 2
+            st.rerun(scope="fragment")
+        if n_col.button("验证通过，下一步 →", key="wiz_next_3", type="primary", width="stretch"):
+            st.session_state["bind_step"] = 4
+            st.rerun(scope="fragment")
+
+    else:
+        st.markdown('<span class="lg-pill lg-pill-green">步骤 4 / 4 · 确认并生成占位店铺卡</span>', unsafe_allow_html=True)
+        preview_name = draft["name"].strip() or f"新店（{draft['platform']}）"
+        preview_pos = draft["position"].strip() or "定位占位"
+        st.markdown(
+            f'<div class="lg-shop-wall-card focused" style="margin:10px 0;">'
+            f'<div class="lg-store-name">{escape(preview_name)}</div>'
+            f'<div class="lg-intake-tags" style="margin-top:8px;">'
+            f'<span class="lg-pill lg-pill-purple">{escape(draft["platform"])}</span>'
+            f'<span class="lg-pill lg-pill-yellow">{escape(preview_pos)}</span>'
+            f'<span class="lg-pill lg-pill-green">目标 {int(draft["daily_cap"])} 款/天</span>'
+            f'<span class="lg-pill lg-pill-gray">演示绑定</span>'
+            f'</div></div>',
+            unsafe_allow_html=True,
+        )
+        b_col, _, c_col = st.columns([1, 1.5, 1.5])
+        if b_col.button("← 上一步", key="wiz_prev_4", width="stretch"):
+            st.session_state["bind_step"] = 3
+            st.rerun(scope="fragment")
+        if c_col.button("完成绑定（演示）", key="wiz_finish", type="primary", width="stretch"):
+            updated, new_id = bind_demo_shop(
+                current_state,
+                platform=draft["platform"],
+                name=draft["name"],
+                position=draft["position"],
+                daily_cap=draft["daily_cap"],
+            )
+            st.session_state["shop_state"] = updated
+            st.session_state["selected_shop"] = new_id
+            st.session_state["bind_step"] = 1
+            st.session_state["bind_draft"] = {"platform": PLATFORMS[0], "name": "", "position": "", "daily_cap": 20}
+            st.rerun()
+
+
+def _spark_html(values, cls, label):
+    max_v = max(values) if values else 1
+    bars = "".join(
+        f'<i style="height:{max(14, round(100 * v / max_v))}%"></i>' for v in values
+    )
+    return (
+        f'<div class="lg-spark-box">'
+        f'<div class="lg-spark-label">{escape(label)}</div>'
+        f'<div class="lg-spark-bars {cls}">{bars}</div>'
+        f'</div>'
+    )
+
+
+def _ring_svg(pct, allocated, cap, color="#6957D9"):
+    circ = 2 * 3.14159 * 27
+    dash = circ * max(0, min(100, pct)) / 100.0
+    return (
+        f'<div class="lg-shop-ring">'
+        f'<svg viewBox="0 0 68 68">'
+        f'<circle cx="34" cy="34" r="27" fill="none" stroke="rgba(120,104,178,.16)" stroke-width="7"/>'
+        f'<circle cx="34" cy="34" r="27" fill="none" stroke="{color}" stroke-width="7" '
+        f'stroke-linecap="round" stroke-dasharray="{dash:.1f} {circ:.1f}"/>'
+        f'</svg>'
+        f'<div class="lg-shop-ring-center"><b>{allocated}</b><span>/{cap}</span></div>'
+        f'</div>'
+    )
 
 
 def shops_page():
@@ -952,58 +1062,130 @@ def shops_page():
     assignments = store_assignment_rows(db)
     db.close()
 
+    st.session_state.setdefault("batch_shop_ids", [])
+    st.session_state.setdefault("selected_shop", cards[0]["id"] if cards else None)
+    selected_ids = [sid for sid in st.session_state["batch_shop_ids"] if sid in shop_state]
+
     top_l, top_r = st.columns([3.8, 1.1], vertical_alignment="center")
-    top_l.caption("店1–店6 定位标签均为占位，待运营提供；商品数只读真实分配记录，启停/改定位/绑定店铺仅存会话内。")
+    top_l.caption("定位标签与健康度三小图为演示占位；已上架数量与明细读真实数据库，所有编辑仅存会话内。")
     if top_r.button("＋ 绑定店铺", key="open_bind_shop", type="primary", width="stretch"):
+        st.session_state["bind_step"] = 1
         bind_shop_dialog(shop_state)
 
-    st.subheader(f"统一管理店铺（{len(cards)} 店）")
+    # 多店勾选批量操作栏
+    if selected_ids:
+        with st.container(key="shop_batch_bar", border=False):
+            bc0, bc1, bc2, bc3, bc4 = st.columns([1.4, 0.9, 0.9, 1.7, 0.8], vertical_alignment="center")
+            bc0.markdown(f'<span class="lg-pill lg-pill-purple">已选 {len(selected_ids)} 店</span>', unsafe_allow_html=True)
+            if bc1.button("批量启用", key="batch_shop_enable", type="primary", width="stretch"):
+                st.session_state["shop_state"] = batch_set_enabled(shop_state, selected_ids, True)
+                st.rerun()
+            if bc2.button("批量停用", key="batch_shop_disable", width="stretch"):
+                st.session_state["shop_state"] = batch_set_enabled(shop_state, selected_ids, False)
+                st.rerun()
+            batch_pos = bc3.text_input("统一设定位", key="batch_pos_input", placeholder="输入统一新定位标签", label_visibility="collapsed")
+            if bc4.button("应用", key="batch_pos_apply", width="stretch"):
+                if batch_pos.strip():
+                    st.session_state["shop_state"] = batch_update_position(shop_state, selected_ids, batch_pos)
+                    st.rerun()
+
+    # 6 店卡片墙（自定义 HTML/CSS：进度环 + 健康度三小图 + 已上架/已拦截/待人工分项）
+    focused_id = st.session_state.get("selected_shop")
     cols = st.columns(3, gap="medium")
     for idx, card in enumerate(cards):
         sid = card["id"]
-        pct = min(100.0, 100.0 * card["allocated"] / 20.0)
+        is_focused = focused_id == sid
         tone = "green" if card["enabled"] and not card["is_demo_bound"] else (
             "purple" if card["is_demo_bound"] else "gray"
         )
-        is_focused = st.session_state.get("selected_shop") == sid
+        ring_color = "#16A34A" if card["enabled"] and not card["is_demo_bound"] else (
+            "#7867E8" if card["is_demo_bound"] else "#94A3B8"
+        )
         with cols[idx % 3]:
-            with st.container(key=f"manage_shop_{sid}", border=True):
-                h_l, h_r = st.columns([2.2, 1.1], vertical_alignment="center")
-                h_l.markdown(f"**{escape(card['name'])}**" + (" · `当前查看`" if is_focused else ""))
-                h_r.markdown(
-                    f'<span class="lg-pill lg-pill-{tone}">{escape(card["status_label"])}</span>',
-                    unsafe_allow_html=True,
-                )
-                st.markdown(
-                    f'<div class="lg-intake-tags" style="margin:4px 0 8px;">'
-                    f'<span class="lg-pill lg-pill-purple">{escape(card["platform"])}</span>'
-                    f'<span class="lg-pill lg-pill-yellow">{escape(card["position"])}</span>'
-                    f'<span class="lg-pill lg-pill-gray">{escape(card["connection_status"])}</span>'
-                    f'</div>'
-                    f'<div class="lg-store-num" style="margin-top:4px;font-size:1.6rem;">{card["allocated"]}<small> /20 今日上新</small></div>'
-                    f'<div class="lg-store-bar"><span style="width:{pct:.1f}%"></span></div>',
-                    unsafe_allow_html=True,
-                )
-                new_pos = st.text_input("定位标签", value=card["position"], key=f"pos_input_{sid}")
-                a1, a2 = st.columns(2, gap="small")
-                if a1.button("保存定位", key=f"save_pos_{sid}", width="stretch"):
-                    st.session_state["shop_state"] = update_shop_position(shop_state, sid, new_pos)
-                    st.rerun()
-                if a2.button("停用" if card["enabled"] else "启用", key=f"toggle_shop_{sid}", width="stretch"):
-                    st.session_state["shop_state"] = toggle_shop_enabled(shop_state, sid)
-                    st.rerun()
+            cls_extra = (" focused" if is_focused else "") + ("" if card["enabled"] else " disabled")
+            st.markdown(
+                f'<div class="lg-shop-wall-card{cls_extra}">'
+                f'<div class="lg-shop-wall-top">'
+                f'<div>'
+                f'<div class="lg-store-name">{escape(card["name"])}</div>'
+                f'<div class="lg-intake-tags" style="margin-top:6px;">'
+                f'<span class="lg-pill lg-pill-purple">{escape(card["platform"])}</span>'
+                f'<span class="lg-pill lg-pill-yellow">{escape(card["position"])}</span>'
+                f'<span class="lg-pill lg-pill-{tone}">{escape(card["status_label"])}</span>'
+                f'</div>'
+                f'</div>'
+                f'{_ring_svg(card["progress_pct"], card["allocated"], card["daily_cap"], ring_color)}'
+                f'</div>'
+                f'<div class="lg-shop-sparks">'
+                f'{_spark_html(card["spark_exposure"], "p", "曝光·演示")}'
+                f'{_spark_html(card["spark_conv"], "b", "转化·演示")}'
+                f'{_spark_html(card["spark_compliance"], "g", "合规·演示")}'
+                f'</div>'
+                f'<div class="lg-shop-splits">'
+                f'<div class="lg-split-pill g"><b>{card["allocated"]}</b><span>已上架</span></div>'
+                f'<div class="lg-split-pill r"><b>{card["blocked_est"]}</b><span>已拦截*</span></div>'
+                f'<div class="lg-split-pill a"><b>{card["held_est"]}</b><span>待人工*</span></div>'
+                f'</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            a0, a1, a2 = st.columns([0.9, 1.15, 0.85], vertical_alignment="center")
+            checked = a0.checkbox("勾选", value=(sid in selected_ids), key=f"chk_shop_{sid}")
+            if checked and sid not in st.session_state["batch_shop_ids"]:
+                st.session_state["batch_shop_ids"] = [*st.session_state["batch_shop_ids"], sid]
+                st.rerun()
+            elif not checked and sid in st.session_state["batch_shop_ids"]:
+                st.session_state["batch_shop_ids"] = [x for x in st.session_state["batch_shop_ids"] if x != sid]
+                st.rerun()
+            if a1.button("时间线详情", key=f"focus_shop_{sid}", type="primary" if is_focused else "secondary", width="stretch"):
+                st.session_state["selected_shop"] = sid
+                st.rerun()
+            if a2.button("停用" if card["enabled"] else "启用", key=f"toggle_shop_{sid}", width="stretch"):
+                st.session_state["shop_state"] = toggle_shop_enabled(shop_state, sid)
+                st.rerun()
+
+    st.caption("* 已拦截 / 待人工为按全站真实总数均摊展示（演示参考）；已上架严格读 store_assignments 真实分配数。")
+
+    # 点店卡 → 自定义 HTML/CSS 活动时间线
+    active_card = next((c for c in cards if c["id"] == focused_id), cards[0] if cards else None)
+    if active_card:
+        tl_l, tl_r = st.columns([1.4, 1.0], gap="large")
+        with tl_l:
+            events_html = "".join(
+                f'<div class="lg-tl-row">'
+                f'<span class="lg-tl-dot {escape(ev.get("tone", "purple"))}"></span>'
+                f'<div><div class="lg-tl-title">{escape(ev["title"])}</div>'
+                f'<div class="lg-tl-meta">{escape(ev["time"])} · {escape(ev["detail"])}</div></div>'
+                f'</div>'
+                for ev in active_card.get("events", [])
+            ) or '<div class="lg-tl-meta">暂无活动记录</div>'
+            st.markdown(
+                f'<div class="lg-timeline-card">'
+                f'<h3 style="margin:0 0 8px;font-size:1.08rem;font-weight:800;">{escape(active_card["name"])} · 活动时间线</h3>'
+                f'{events_html}</div>',
+                unsafe_allow_html=True,
+            )
+        with tl_r:
+            st.markdown(
+                f'<div class="lg-timeline-card">'
+                f'<h3 style="margin:0 0 8px;font-size:1.08rem;font-weight:800;">快速编辑 · {escape(active_card["name"])}</h3>'
+                f'<div class="lg-tl-meta">连接状态：{escape(active_card["connection_status"])} · 平台：{escape(active_card["platform"])}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            new_pos = st.text_input("定位标签", value=active_card["position"], key=f"pos_input_{active_card['id']}")
+            if st.button("保存定位", key=f"save_pos_{active_card['id']}", type="primary", width="stretch"):
+                st.session_state["shop_state"] = update_shop_position(shop_state, active_card["id"], new_pos)
+                st.rerun()
 
     if assignments:
-        st.subheader("已分配商品列表（真实分配记录）")
-        st.dataframe(styled_rows(assignments, ("状态",)), hide_index=True, width="stretch", alt="实际商品到店铺的分配明细")
-        st.subheader("同款多店对比")
-        product_id = st.selectbox("选择商品", sorted({row["商品编号"] for row in assignments}))
-        st.dataframe(
-            styled_rows([row for row in assignments if row["商品编号"] == product_id], ("状态",)),
-            hide_index=True, width="stretch", alt="同款在各店标题价格和状态对比",
-        )
-    else:
-        st.info("尚无真实商品分配记录；店铺定位标签仅为占位。")
+        with st.expander(f"已分配商品明细（真实记录 {len(assignments)} 条）", expanded=False):
+            st.dataframe(styled_rows(assignments, ("状态",)), hide_index=True, width="stretch", alt="实际商品到店铺的分配明细")
+            product_id = st.selectbox("同款多店对比", sorted({row["商品编号"] for row in assignments}))
+            st.dataframe(
+                styled_rows([row for row in assignments if row["商品编号"] == product_id], ("状态",)),
+                hide_index=True, width="stretch", alt="同款在各店标题价格和状态对比",
+            )
 
 
 def monitor_page():

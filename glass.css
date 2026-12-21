@@ -810,6 +810,196 @@ button[kind="primary"] *,
   margin-top: 4px;
 }
 
+/* ---------- 店铺管理页自定义 HTML/CSS 组件（进度环 / 健康度三小图 / 时间线 / 四步向导） ---------- */
+.lg-shop-wall-card {
+  padding: 18px 18px 14px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.86), rgba(244, 240, 255, 0.78));
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 12px 30px rgba(69, 49, 126, 0.08);
+  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
+}
+.lg-shop-wall-card.focused {
+  border-color: rgba(105, 87, 217, 0.65);
+  box-shadow: 0 0 0 3px rgba(105, 87, 217, 0.16), 0 18px 36px rgba(69, 49, 126, 0.13);
+}
+.lg-shop-wall-card.disabled {
+  opacity: 0.74;
+}
+.lg-shop-wall-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.lg-shop-ring {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+}
+.lg-shop-ring svg {
+  transform: rotate(-90deg);
+  width: 68px;
+  height: 68px;
+}
+.lg-shop-ring-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  line-height: 1;
+}
+.lg-shop-ring-center b {
+  font-size: 1.05rem;
+  font-weight: 850;
+  color: var(--lg-ink);
+}
+.lg-shop-ring-center span {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--lg-muted);
+  margin-top: 2px;
+}
+.lg-shop-sparks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 12px 0 10px;
+}
+.lg-spark-box {
+  padding: 8px 8px 6px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(120, 104, 178, 0.1);
+}
+.lg-spark-label {
+  font-size: 0.66rem;
+  font-weight: 750;
+  color: var(--lg-muted);
+  margin-bottom: 5px;
+}
+.lg-spark-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 28px;
+}
+.lg-spark-bars i {
+  display: block;
+  flex: 1;
+  border-radius: 3px 3px 1px 1px;
+  min-height: 4px;
+}
+.lg-spark-bars.p i { background: linear-gradient(180deg, #8B7AF0, #5B5BD6); }
+.lg-spark-bars.g i { background: linear-gradient(180deg, #34D399, #16A34A); }
+.lg-spark-bars.b i { background: linear-gradient(180deg, #60A5FA, #6366F1); }
+
+.lg-shop-splits {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  text-align: center;
+  margin-top: 8px;
+}
+.lg-split-pill {
+  padding: 6px 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.74);
+  border: 1px solid rgba(120, 104, 178, 0.08);
+}
+.lg-split-pill b {
+  display: block;
+  font-size: 1rem;
+  font-weight: 820;
+  line-height: 1.1;
+}
+.lg-split-pill.g b { color: #16A34A; }
+.lg-split-pill.r b { color: #DC2626; }
+.lg-split-pill.a b { color: #D97706; }
+.lg-split-pill span {
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--lg-muted);
+}
+
+/* 批量操作毛玻璃栏 */
+[class*="st-key-shop_batch_bar"] {
+  padding: 12px 16px;
+  margin: 8px 0 14px;
+  border-radius: 16px;
+  background: linear-gradient(110deg, rgba(105, 87, 217, 0.12), rgba(255, 255, 255, 0.88));
+  border: 1.5px solid rgba(105, 87, 217, 0.28);
+  backdrop-filter: blur(18px);
+}
+
+/* 活动时间线 */
+.lg-timeline-card {
+  padding: 18px 22px;
+  border-radius: 22px;
+  background: var(--lg-glass);
+  border: 1.5px solid rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 12px 28px rgba(69, 49, 126, 0.08);
+}
+.lg-tl-row {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(122, 109, 162, 0.11);
+}
+.lg-tl-row:last-child { border-bottom: 0; }
+.lg-tl-dot {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-top: 6px;
+}
+.lg-tl-dot.green { background: #16A34A; box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.15); }
+.lg-tl-dot.purple { background: #6957D9; box-shadow: 0 0 0 4px rgba(105, 87, 217, 0.15); }
+.lg-tl-dot.yellow { background: #D97706; box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.15); }
+.lg-tl-dot.gray { background: #9B97B2; }
+.lg-tl-title {
+  font-size: 0.9rem;
+  font-weight: 760;
+  color: var(--lg-ink);
+}
+.lg-tl-meta {
+  font-size: 0.76rem;
+  color: var(--lg-muted);
+  margin-top: 2px;
+}
+
+/* 四步绑定向导步进条 */
+.lg-wizard-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 6px 0 16px;
+}
+.lg-wiz-step {
+  text-align: center;
+  padding: 8px 4px;
+  border-radius: 12px;
+  background: rgba(120, 104, 178, 0.08);
+  color: var(--lg-muted);
+  font-size: 0.76rem;
+  font-weight: 760;
+}
+.lg-wiz-step.done {
+  background: rgba(22, 163, 74, 0.13);
+  color: #15803D;
+}
+.lg-wiz-step.now {
+  background: linear-gradient(120deg, #5B5BD6, #7C5CD6);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(91, 91, 214, 0.28);
+}
+
 .lg-detail { padding: 16px; }
 
 @keyframes lg-enter {
