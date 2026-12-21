@@ -29,8 +29,14 @@ const COLOR_EN: Record<string, string> = {
 function cleanTitleFromUrl(url: string): string {
   try {
     const u = new URL(url);
-    const seg = u.pathname.split("/").filter(Boolean).pop() || "";
-    const noHtml = seg.replace(/\.html?$/i, "").replace(/-p-\d+.*$/i, "").replace(/[-_]+/g, " ").trim();
+    const seg = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "");
+    const noHtml = seg
+      .replace(/\.html?$/i, "")
+      .replace(/-p-\d+.*$/i, "")
+      .replace(/["'“”]+/g, "")
+      .replace(/[-_]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
     if (noHtml.length >= 4 && !/^https?$/i.test(noHtml)) {
       return noHtml.slice(0, 48);
     }
@@ -41,7 +47,16 @@ function cleanTitleFromUrl(url: string): string {
 }
 
 function sanitizeTitle(rawTitle: string | undefined, url: string): string {
-  const t = (rawTitle || "").replace(/\s*\|\s*SHEIN.*$/i, "").trim();
+  let decoded = (rawTitle || "").trim();
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    // ignore malformed URI sequence
+  }
+  const t = decoded
+    .replace(/\s*\|\s*SHEIN.*$/i, "")
+    .replace(/^["'\s]+|["'\s]+$/g, "")
+    .trim();
   if (!t || /^https?:\/\//i.test(t) || /^welcome to shein$/i.test(t) || t.length < 4) {
     return cleanTitleFromUrl(url);
   }
@@ -52,10 +67,13 @@ function sanitizeSnippet(raw: string | undefined): string {
   const s = (raw || "")
     .replace(/\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/https?:\/\/\S+/g, "")
+    .replace(/#+/g, " ")
+    .replace(/Product list Image \d+:?/gi, "")
+    .replace(/Women's & Men's Clothing, Shop Online Fashion.*$/gi, "")
     .replace(/Just watched\s*/gi, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (s.length < 6) return "来自搜索引擎公开收录的 SHEIN 商品页";
+  if (s.length < 6) return "SHEIN 公开收录商品页，价格需点击原页确认";
   return s.slice(0, 56);
 }
 
@@ -166,7 +184,9 @@ export default async function handler(req: any, res: any) {
     const unknownPrice = priceMax !== null
       ? rawItems.filter((it) => it.price_estimated)
       : [];
-    const results = (withinBudget.length > 0 ? [...withinBudget, ...unknownPrice] : unknownPrice).slice(0, 6);
+    const merged = withinBudget.length > 0 ? [...withinBudget, ...unknownPrice] : unknownPrice;
+    const withRealImg = merged.filter((it) => it.image_url);
+    const results = (withRealImg.length > 0 ? withRealImg : merged).slice(0, 6);
 
     if (results.length === 0) {
       return res.status(200).json({
