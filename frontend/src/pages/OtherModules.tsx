@@ -121,8 +121,18 @@ export function ApprovalPage({
   onApprove: (id: string, result: "通过" | "驳回") => void;
   onReset: () => void;
 }) {
+  const [tab, setTab] = useState<"hold" | "pass" | "block">("hold");
   const held = items.filter((i) => i.decision === "hold");
+  const exported = items.filter((i) => i.decision === "pass");
   const blocked = items.filter((i) => i.decision === "block");
+  const list = tab === "hold" ? held : tab === "pass" ? exported : blocked;
+  const tabTitle =
+    tab === "hold"
+      ? `待人工审批（${held.length} 款）`
+      : tab === "pass"
+      ? `已通过 / 已导出（${exported.length} 款）`
+      : `已拦截 · 仅查看（${blocked.length} 款）`;
+
   return (
     <div className="fade-in">
       <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 16 }}>
@@ -130,27 +140,77 @@ export function ApprovalPage({
         <button className="btn ghost" disabled={!records.length} onClick={onReset}>重置审批</button>
       </div>
       <div className="today-metrics" style={{ marginBottom: 16 }}>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--green)" }}>{counts.exported}</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>已导出</div></div>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--red)" }}>{counts.blocked}</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>已拦截</div></div>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--amber)" }}>{counts.held}</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>待人工</div></div>
+        <button
+          className={`today-tile-btn${tab === "pass" ? " active" : ""}`}
+          onClick={() => setTab("pass")}
+        >
+          <div className="tv" style={{ color: "var(--green)" }}>{counts.exported}</div>
+          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>已通过 / 已导出</div>
+        </button>
+        <button
+          className={`today-tile-btn${tab === "block" ? " active" : ""}`}
+          onClick={() => setTab("block")}
+        >
+          <div className="tv" style={{ color: "var(--red)" }}>{counts.blocked}</div>
+          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>已拦截 / 已驳回</div>
+        </button>
+        <button
+          className={`today-tile-btn${tab === "hold" ? " active" : ""}`}
+          onClick={() => setTab("hold")}
+        >
+          <div className="tv" style={{ color: "var(--amber)" }}>{counts.held}</div>
+          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>待审批</div>
+        </button>
       </div>
+
       <div className="glass" style={{ padding: 20, marginBottom: 16 }}>
-        <h2 style={{ margin: "0 0 10px", fontSize: 18 }}>待人工审批（{held.length} 款）</h2>
-        <div style={{ display: "grid", gap: 8 }}>
-          {held.map((it) => (
-            <div key={it.id} className="todo-row">
-              <div style={{ flex: 1 }}>
-                <b>{it.id} · {it.stage_label}</b>
-                <div style={{ fontSize: 12.5, color: "var(--sub)" }}>{it.reason}</div>
-              </div>
-              <button className="btn primary" onClick={() => onApprove(it.id, "通过")}>通过</button>
-              <button className="btn ghost" onClick={() => onApprove(it.id, "驳回")}>驳回</button>
-            </div>
-          ))}
+        <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>{tabTitle}</h2>
+          <span className="badge b">当前显示 {list.length} 款</span>
         </div>
+        {tab === "hold" ? (
+          <div style={{ display: "grid", gap: 8 }}>
+            {held.length === 0 ? (
+              <span className="badge g">待审批队列已全部处理</span>
+            ) : (
+              held.map((it) => (
+                <div key={it.id} className="todo-row">
+                  <div style={{ flex: 1 }}>
+                    <b>{it.id} · {it.stage_label}</b>
+                    <div style={{ fontSize: 12.5, color: "var(--sub)" }}>{it.reason}</div>
+                  </div>
+                  <button className="btn primary" onClick={() => onApprove(it.id, "通过")}>通过</button>
+                  <button className="btn ghost" onClick={() => onApprove(it.id, "驳回")}>驳回</button>
+                </div>
+              ))
+            )}
+          </div>
+        ) : (
+          <div style={{ maxHeight: 420, overflowY: "auto" }}>
+            <table className="data-table">
+              <thead><tr><th>编号</th><th>主题</th><th>环节</th><th>状态</th><th>原因</th></tr></thead>
+              <tbody>
+                {list.map((it) => (
+                  <tr key={it.id}>
+                    <td style={{ fontWeight: 700, fontFamily: "var(--num)" }}>{it.id}</td>
+                    <td>{it.theme}</td>
+                    <td>{it.stage_label}</td>
+                    <td>
+                      <span className={`badge ${it.decision === "pass" ? "g" : "r"}`}>
+                        {it.decision === "pass" ? "已通过" : "已拦截"}
+                      </span>
+                    </td>
+                    <td>{it.reason || "通过检查，已导出商品包。"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
+
       {records.length > 0 && (
-        <div className="glass" style={{ padding: 20, marginBottom: 16 }}>
+        <div className="glass" style={{ padding: 20 }}>
           <h2 style={{ margin: "0 0 10px", fontSize: 18 }}>审批记录（{records.length} 条）</h2>
           <table className="data-table">
             <thead><tr><th>款号</th><th>决定</th><th>审批人</th><th>时间</th></tr></thead>
@@ -162,42 +222,67 @@ export function ApprovalPage({
           </table>
         </div>
       )}
-      <div className="glass" style={{ padding: 20 }}>
-        <h2 style={{ margin: "0 0 10px", fontSize: 18 }}>已拦截 · 仅查看（{blocked.length} 款）</h2>
-        <div style={{ maxHeight: 340, overflowY: "auto" }}>
-          <table className="data-table">
-            <thead><tr><th>编号</th><th>环节</th><th>原因</th></tr></thead>
-            <tbody>
-              {blocked.map((b) => (
-                <tr key={b.id}><td style={{ fontWeight: 700 }}>{b.id}</td><td>{b.stage_label}</td><td>{b.reason}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }
 
 export function CompliancePage({ data }: { data: BootstrapData["compliance"] }) {
+  const [filter, setFilter] = useState<"all" | "block" | "hold">("all");
+  const visibleLayers = data.layers.filter((r) => filter === "all" || r.处置 === filter);
+  const maxCnt = Math.max(...visibleLayers.map((r) => r.商品数), 1);
+
   return (
     <div className="fade-in">
       <h1 className="page-title">合规中心</h1>
       <div className="today-metrics" style={{ marginBottom: 16 }}>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--red)" }}>{data.blocked}</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>本轮已拦截</div></div>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--amber)" }}>{data.held}</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>本轮待处理</div></div>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--blue)" }}>{data.layers.length}</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>命中检查层</div></div>
+        <button
+          className={`today-tile-btn${filter === "block" ? " active" : ""}`}
+          onClick={() => setFilter("block")}
+        >
+          <div className="tv" style={{ color: "var(--red)" }}>{data.blocked}</div>
+          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>本轮已拦截</div>
+        </button>
+        <button
+          className={`today-tile-btn${filter === "hold" ? " active" : ""}`}
+          onClick={() => setFilter("hold")}
+        >
+          <div className="tv" style={{ color: "var(--amber)" }}>{data.held}</div>
+          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>本轮待处理</div>
+        </button>
+        <button
+          className={`today-tile-btn${filter === "all" ? " active" : ""}`}
+          onClick={() => setFilter("all")}
+        >
+          <div className="tv" style={{ color: "var(--blue)" }}>{data.layers.length}</div>
+          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>命中检查层</div>
+        </button>
       </div>
       <div className="glass" style={{ padding: 20 }}>
-        <h2 style={{ margin: "0 0 10px", fontSize: 18 }}>拦截与挂起分布</h2>
-        <table className="data-table">
-          <thead><tr><th>检查层</th><th>处置</th><th>商品数</th></tr></thead>
-          <tbody>
-            {data.layers.map((r, i) => (
-              <tr key={i}><td>{r.stage_label}</td><td><span className={`badge ${r.处置 === "block" ? "r" : "a"}`}>{r.处置 === "block" ? "已拦截" : "待处理"}</span></td><td>{r.商品数}</td></tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>
+            {filter === "all" ? "全部拦截与挂起分布" : filter === "block" ? "已拦截检查层分布" : "待处理检查层分布"}
+          </h2>
+          <span className="badge b">命中 {visibleLayers.length} 层</span>
+        </div>
+        <div style={{ display: "grid", gap: 10 }}>
+          {visibleLayers.map((r, i) => (
+            <div key={i} className="todo-row" style={{ display: "grid", gridTemplateColumns: "150px 100px 1fr 54px", alignItems: "center", gap: 12 }}>
+              <b>{r.stage_label}</b>
+              <span className={`badge ${r.处置 === "block" ? "r" : "a"}`} style={{ justifySelf: "start" }}>
+                {r.处置 === "block" ? "已拦截" : "待处理"}
+              </span>
+              <div className="bar-track" style={{ marginTop: 0, height: 8 }}>
+                <i
+                  style={{
+                    width: `${(100 * r.商品数) / maxCnt}%`,
+                    background: r.处置 === "block" ? "linear-gradient(90deg,#f87171,#dc2626)" : "linear-gradient(90deg,#fbbf24,#d97706)",
+                  }}
+                />
+              </div>
+              <b style={{ textAlign: "right", fontFamily: "var(--num)" }}>{r.商品数}</b>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
