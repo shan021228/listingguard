@@ -41,6 +41,7 @@ interface Props {
   onGoApproval: () => void;
   onAdvanceIntake: (id: string) => void;
   onUpdateIntake?: (id: string, patch: Partial<Pick<IntakeTask, "title" | "price_yuan" | "stores" | "stage">>) => void;
+  onOpenShop?: (shopId: string) => void;
 }
 
 function dwellFor(item: ProductItem, idx: number): string {
@@ -51,7 +52,7 @@ function dwellFor(item: ProductItem, idx: number): string {
   return `${20 + (idx % 7) * 5}m`;
 }
 
-export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = [], onClearHighlight, onGoApproval, onUpdateIntake }: Props) {
+export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = [], onClearHighlight, onGoApproval, onUpdateIntake, onOpenShop }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
@@ -403,10 +404,23 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
             )}
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
+              {selected.isIntake && selected.stores && selected.stores.length > 0 && onOpenShop && (
+                <button
+                  className="btn ghost"
+                  onClick={() => {
+                    const target = selected.stores![0];
+                    setSelected(null);
+                    onOpenShop(target);
+                  }}
+                >
+                  去查看 {selected.stores[0]} →
+                </button>
+              )}
               {selected.isIntake && selected.intakeId && onUpdateIntake && (
                 <button
                   className="btn primary"
                   onClick={() => {
+                    const target = editStores[0];
                     onUpdateIntake(selected.intakeId!, {
                       title: editTitle.trim() || selected.title,
                       price_yuan: Number(editPrice) || selected.priceYuan,
@@ -414,9 +428,12 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
                       stores: editStores,
                     });
                     setSelected(null);
+                    if (editStage === "已导出" && target && onOpenShop) {
+                      onOpenShop(target);
+                    }
                   }}
                 >
-                  保存修改
+                  {editStage === "已导出" ? "保存并查看店铺 →" : "保存修改"}
                 </button>
               )}
               {selected.isHold && !selected.isIntake && (

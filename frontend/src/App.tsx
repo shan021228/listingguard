@@ -57,6 +57,29 @@ export function App() {
     [items]
   );
 
+  // 实时联动：会话内「已导出」的上新任务自动计入对应店铺的上架数量、进度环与时间线
+  const liveShops = useMemo(() => {
+    const exportedTasks = intakeTasks.filter((t) => t.stage === "已导出");
+    if (exportedTasks.length === 0) return shops;
+    return shops.map((s) => {
+      const hits = exportedTasks.filter((t) => t.stores.includes(s.id));
+      if (hits.length === 0) return s;
+      const newAllocated = s.allocated + hits.length;
+      const newEvents = hits.map((t) => ({
+        time: t.created_at,
+        tone: "green" as const,
+        title: `新上架：${t.title}`,
+        detail: `${t.source}${t.user_edited ? " · 已手动调整" : " · 自动审批通过"}`,
+      }));
+      return {
+        ...s,
+        allocated: newAllocated,
+        progress_pct: s.daily_cap > 0 ? Math.min(100, Math.round((100 * newAllocated) / s.daily_cap)) : s.progress_pct,
+        events: [...newEvents, ...s.events],
+      };
+    });
+  }, [shops, intakeTasks]);
+
   const onApprove = (id: string, result: "通过" | "驳回") => {
     const orig = data?.products.find((p) => p.id === id);
     if (!orig || orig.decision !== "hold") return; // 合规红线：高风险拦截款不可放行
@@ -83,13 +106,13 @@ export function App() {
         productCount={items.length}
         heldCount={counts.held}
         blockedCount={counts.blocked}
-        shopCount={shops.length}
+        shopCount={liveShops.length}
       />
       <main className={`main${active === "tasks" ? " wide" : ""}`}>
         {active === "workbench" && (
           <WorkbenchPage
             items={items}
-            shops={shops}
+            shops={liveShops}
             counts={counts}
             hasDecisions={approvalRecords.length > 0}
             onApprove={onApprove}
@@ -136,7 +159,7 @@ export function App() {
         )}
         {active === "shops" && (
           <ShopsPage
-            shops={shops}
+            shops={liveShops}
             focusedId={focusedShop}
             onFocus={setFocusedShop}
             onToggle={(id) =>
@@ -222,6 +245,10 @@ export function App() {
                 prev.map((t) => (t.id === id ? { ...t, ...patch, user_edited: true } : t))
               )
             }
+            onOpenShop={(sid) => {
+              setFocusedShop(sid);
+              setActive("shops");
+            }}
           />
         )}
         {active === "approval" && (
@@ -233,7 +260,7 @@ export function App() {
             readonly={data.readonly}
             visionModel={data.vision_model}
             textModel={data.text_model}
-            shops={shops}
+            shops={liveShops}
             counts={counts}
             onToggleShop={(id) =>
               setShops((prev) =>
