@@ -291,13 +291,27 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         </span>
       </div>
 
-      {/* 三列等宽看板：人工审批 / 待上架（切到已上架筛选时展示已上架） / 已拦截 */}
-      <div className="tc-board-3">
-        {COLUMNS.map((baseCol) => {
-          const col =
-            baseCol.key === "待上架" && stageFilter === "已上架"
-              ? { key: "已上架" as ColKey, color: "#5b5bd6" }
-              : baseCol;
+      {/* 看板：有已上架款且处于「全部」视图时展示 4 列（含已上架），否则 3 列 */}
+      {(() => {
+        const displayCols =
+          publishedCount > 0 && stageFilter === "全部"
+            ? [
+                { key: "人工审批" as ColKey, color: "#e8a33d" },
+                { key: "待上架" as ColKey, color: "#129a52" },
+                { key: "已上架" as ColKey, color: "#5b5bd6" },
+                { key: "已拦截" as ColKey, color: "#e03a2f" },
+              ]
+            : COLUMNS.map((baseCol) =>
+                baseCol.key === "待上架" && stageFilter === "已上架"
+                  ? { key: "已上架" as ColKey, color: "#5b5bd6" }
+                  : baseCol
+              );
+        return (
+      <div
+        className="tc-board-3"
+        style={{ gridTemplateColumns: `repeat(${displayCols.length}, minmax(0, 1fr))` }}
+      >
+        {displayCols.map((col) => {
           const colCards = filtered.filter((c) => c.col === col.key);
           return (
             <div key={col.key} className="tc-col-3">
@@ -390,6 +404,8 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
           );
         })}
       </div>
+        );
+      })()}
 
       {/* 点卡看处置记录（待人工只跳审批中心，不做决策） */}
       {selected && (

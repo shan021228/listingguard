@@ -298,7 +298,9 @@ export function ApprovalPage({
         {tab === "hold" ? (
           <div style={{ display: "grid", gap: 8 }}>
             {held.length === 0 ? (
-              <span className="badge g">待审批队列已全部处理</span>
+              <span className="badge g">
+                {heldAll.length === 0 ? "待审批队列已全部处理" : `当前筛选「${stageFilter}」暂无待审批款（其余 ${heldAll.length} 款未处理）`}
+              </span>
             ) : (
               held.map((it) => (
                 <div key={it.id} className="todo-row">
@@ -356,7 +358,13 @@ export function ApprovalPage({
 export function CompliancePage({ data, items }: { data: BootstrapData["compliance"]; items: ProductItem[] }) {
   const [filter, setFilter] = useState<"all" | "block" | "hold">("all");
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
-  const visibleLayers = data.layers.filter((r) => filter === "all" || r.处置 === filter);
+  const liveBlocked = items.filter((i) => i.decision === "block").length;
+  const liveHeld = items.filter((i) => i.decision === "hold").length;
+  const liveLayers = data.layers.map((r) => ({
+    ...r,
+    商品数: items.filter((it) => it.stage === r.检查层 && it.decision === r.处置).length,
+  }));
+  const visibleLayers = liveLayers.filter((r) => filter === "all" || r.处置 === filter);
   const maxCnt = Math.max(...visibleLayers.map((r) => r.商品数), 1);
 
   return (
@@ -367,21 +375,21 @@ export function CompliancePage({ data, items }: { data: BootstrapData["complianc
           className={`today-tile-btn${filter === "block" ? " active" : ""}`}
           onClick={() => { setFilter((p) => (p === "block" ? "all" : "block")); setExpandedLayer(null); }}
         >
-          <div className="tv" style={{ color: "var(--red)" }}>{data.blocked}</div>
+          <div className="tv" style={{ color: "var(--red)" }}>{liveBlocked}</div>
           <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>本轮已拦截</div>
         </button>
         <button
           className={`today-tile-btn${filter === "hold" ? " active" : ""}`}
           onClick={() => { setFilter((p) => (p === "hold" ? "all" : "hold")); setExpandedLayer(null); }}
         >
-          <div className="tv" style={{ color: "var(--amber)" }}>{data.held}</div>
+          <div className="tv" style={{ color: "var(--amber)" }}>{liveHeld}</div>
           <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>本轮待处理</div>
         </button>
         <button
           className={`today-tile-btn${filter === "all" ? " active" : ""}`}
           onClick={() => { setFilter("all"); setExpandedLayer(null); }}
         >
-          <div className="tv" style={{ color: "var(--blue)" }}>{data.layers.length}</div>
+          <div className="tv" style={{ color: "var(--blue)" }}>{liveLayers.filter((r) => r.商品数 > 0).length}</div>
           <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>命中检查层</div>
         </button>
       </div>
