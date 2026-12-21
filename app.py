@@ -28,6 +28,9 @@ from intake_service import (ALL_STORES, PIPELINE_STAGES, advance_intake_task,
                             create_sourcing_tasks, create_upload_task,
                             format_extracted_fields, handle_intake_message,
                             intake_stage_badge)
+from shop_state import (PLATFORMS, bind_demo_shop, init_shop_state,
+                        merged_shop_cards, toggle_shop_enabled,
+                        update_shop_position)
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "output" / "products.db"
@@ -100,6 +103,18 @@ def effective_items(raw_items):
 def intake_tasks():
     st.session_state.setdefault("intake_tasks", [])
     return st.session_state["intake_tasks"]
+
+
+def get_shop_state(db):
+    slots = store_slots(db)
+    state = init_shop_state(slots, st.session_state.get("shop_state"))
+    st.session_state["shop_state"] = state
+    return state, slots
+
+
+def get_shop_cards(db):
+    state, slots = get_shop_state(db)
+    return merged_shop_cards(state, slots), state, slots
 
 
 def _store_picker(key_prefix):
@@ -347,31 +362,39 @@ def workbench():
         # 2. 放大对话上新入口（占首屏上半）
         _intake_entry_card()
 
-        # 3. 6 家店铺一排卡片（定位标签占位明确标注，点击跳店铺管理）
-        store_total = sum(s["分配记录数"] for s in slots)
+        # 3. 6 家店铺一排卡片（与店铺管理页会话状态联动，点击跳店铺管理）
+        shop_cards, _shop_state, _db_slots = get_shop_cards(db)
+        store_total = sum(s["allocated"] for s in shop_cards)
+        max_cap = len(shop_cards) * 20
         st.markdown(
             f'<div class="lg-section-head">'
-            f'<h2>店铺 <span>/ {len(slots)} 店</span></h2>'
-            f'<span class="lg-pill lg-pill-purple">已分配 {store_total} / 120 款</span>'
+            f'<h2>店铺 <span>/ {len(shop_cards)} 店</span></h2>'
+            f'<span class="lg-pill lg-pill-purple">已分配 {store_total} / {max_cap} 款</span>'
             f'<span class="lg-pill lg-pill-yellow">定位标签占位</span>'
             f'</div>',
             unsafe_allow_html=True,
         )
-        store_cols = st.columns(len(slots), gap="small")
-        for idx, slot in enumerate(slots):
-            allocated = slot["分配记录数"]
+        display_cards = shop_cards[:6]
+        store_cols = st.columns(len(display_cards), gap="small")
+        for idx, card in enumerate(display_cards):
+            allocated = card["allocated"]
             pct = min(100.0, 100.0 * allocated / 20.0)
+            st_tone = "green" if card["enabled"] and not card["is_demo_bound"] else (
+                "purple" if card["is_demo_bound"] else "gray"
+            )
             with store_cols[idx]:
                 st.markdown(
                     f'<div class="lg-store-card">'
-                    f'<div class="lg-store-name">{escape(slot["店铺"])}</div>'
-                    f'<div class="lg-store-pos"><span>定位占位</span><span class="lg-pill lg-pill-green">就绪</span></div>'
+                    f'<div class="lg-store-name">{escape(card["name"])}</div>'
+                    f'<div class="lg-store-pos"><span>{escape(card["position"])}</span>'
+                    f'<span class="lg-pill lg-pill-{st_tone}">{escape(card["status_label"])}</span></div>'
                     f'<div class="lg-store-num">{allocated}<small> /20</small></div>'
                     f'<div class="lg-store-bar"><span style="width:{pct:.1f}%"></span></div>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
-                if st.button("查看", key=f"store_go_{slot['店铺']}", width="stretch"):
+                if st.button("查看", key=f"store_go_{card['id']}", width="stretch"):
+                    st.session_state["selected_shop"] = card["id"]
                     st.switch_page(pages["风控与店铺"][1])
 
         # 4. 流水线实时进度（6 步横向节点 + Agent 状态条）
@@ -897,20 +920,81 @@ def compliance_page():
         st.info("尚无带来源引用的合规记录。")
 
 
+@st.dialog("绑定店铺")
+def bind_shop_dialog(current_state):
+    """店铺绑定预留窗口：云端演示版生成占位店铺卡，真实版走平台官方 API 授权。"""
+    st.markdown(
+        '<span class="lg-pill lg-pill-yellow">演示绑定流程 · 不填真密钥、不调外部接口</span>'
+        if DEMO_READONLY
+        else '<span class="lg-pill lg-pill-purple">官方 API 授权入口（密钥加密存储不进仓库）</span>',
+        unsafe_allow_html=True,
+    )
+    platform = st.selectbox("选择平台", list(PLATFORMS), key="bind_platform")
+    shop_name = st.text_input("店铺名称（可选）", key="bind_shop_name", placeholder=f"如：北美{platform}旗舰店")
+    position = st.text_input("定位标签（占位，可选）", key="bind_shop_pos", placeholder="如：节日派对 / 爆款引流")
+    st.caption("真实版将跳转平台官方 OAuth/API 授权页，凭据加密存储于本地密钥库，绝不写入代码仓库。")
+    if st.button("确认绑定（演示）" if DEMO_READONLY else "发起官方授权", key="bind_confirm_btn", type="primary", width="stretch"):
+        updated, new_id = bind_demo_shop(
+            current_state,
+            platform=platform,
+            name=shop_name,
+            position=position,
+        )
+        st.session_state["shop_state"] = updated
+        st.session_state["selected_shop"] = new_id
+        st.rerun()
+
+
 def shops_page():
     page_title("店铺管理", ":material/store:")
-    st.caption("店1–店6 的定位标签均为占位，待运营提供；商品数和明细只读真实分配记录。")
     db = connect()
-    slots = store_slots(db)
-    rows = store_rows(db)
+    cards, shop_state, _slots = get_shop_cards(db)
     assignments = store_assignment_rows(db)
     db.close()
-    st.subheader("六店占位结构")
-    st.dataframe(slots, hide_index=True, width="stretch", alt="六个店铺位置占位及实际分配记录数")
-    if rows:
-        st.subheader("实际店铺分配")
-        st.dataframe(rows, hide_index=True, width="stretch", alt="实际店铺分配商品数量")
-        st.subheader("逐店商品列表")
+
+    top_l, top_r = st.columns([3.8, 1.1], vertical_alignment="center")
+    top_l.caption("店1–店6 定位标签均为占位，待运营提供；商品数只读真实分配记录，启停/改定位/绑定店铺仅存会话内。")
+    if top_r.button("＋ 绑定店铺", key="open_bind_shop", type="primary", width="stretch"):
+        bind_shop_dialog(shop_state)
+
+    st.subheader(f"统一管理店铺（{len(cards)} 店）")
+    cols = st.columns(3, gap="medium")
+    for idx, card in enumerate(cards):
+        sid = card["id"]
+        pct = min(100.0, 100.0 * card["allocated"] / 20.0)
+        tone = "green" if card["enabled"] and not card["is_demo_bound"] else (
+            "purple" if card["is_demo_bound"] else "gray"
+        )
+        is_focused = st.session_state.get("selected_shop") == sid
+        with cols[idx % 3]:
+            with st.container(key=f"manage_shop_{sid}", border=True):
+                h_l, h_r = st.columns([2.2, 1.1], vertical_alignment="center")
+                h_l.markdown(f"**{escape(card['name'])}**" + (" · `当前查看`" if is_focused else ""))
+                h_r.markdown(
+                    f'<span class="lg-pill lg-pill-{tone}">{escape(card["status_label"])}</span>',
+                    unsafe_allow_html=True,
+                )
+                st.markdown(
+                    f'<div class="lg-intake-tags" style="margin:4px 0 8px;">'
+                    f'<span class="lg-pill lg-pill-purple">{escape(card["platform"])}</span>'
+                    f'<span class="lg-pill lg-pill-yellow">{escape(card["position"])}</span>'
+                    f'<span class="lg-pill lg-pill-gray">{escape(card["connection_status"])}</span>'
+                    f'</div>'
+                    f'<div class="lg-store-num" style="margin-top:4px;font-size:1.6rem;">{card["allocated"]}<small> /20 今日上新</small></div>'
+                    f'<div class="lg-store-bar"><span style="width:{pct:.1f}%"></span></div>',
+                    unsafe_allow_html=True,
+                )
+                new_pos = st.text_input("定位标签", value=card["position"], key=f"pos_input_{sid}")
+                a1, a2 = st.columns(2, gap="small")
+                if a1.button("保存定位", key=f"save_pos_{sid}", width="stretch"):
+                    st.session_state["shop_state"] = update_shop_position(shop_state, sid, new_pos)
+                    st.rerun()
+                if a2.button("停用" if card["enabled"] else "启用", key=f"toggle_shop_{sid}", width="stretch"):
+                    st.session_state["shop_state"] = toggle_shop_enabled(shop_state, sid)
+                    st.rerun()
+
+    if assignments:
+        st.subheader("已分配商品列表（真实分配记录）")
         st.dataframe(styled_rows(assignments, ("状态",)), hide_index=True, width="stretch", alt="实际商品到店铺的分配明细")
         st.subheader("同款多店对比")
         product_id = st.selectbox("选择商品", sorted({row["商品编号"] for row in assignments}))
@@ -919,7 +1003,7 @@ def shops_page():
             hide_index=True, width="stretch", alt="同款在各店标题价格和状态对比",
         )
     else:
-        st.info("尚无真实商品分配记录；六店定位标签仅为占位。")
+        st.info("尚无真实商品分配记录；店铺定位标签仅为占位。")
 
 
 def monitor_page():
@@ -1015,8 +1099,9 @@ _nav_raw_items = _nav_snapshot["items"] if _nav_snapshot else []
 _nav_items = effective_items(_nav_raw_items)
 _nav_counts = count_statuses(_nav_items)
 _nav_db = connect()
-_nav_store_count = len(store_slots(_nav_db))
+_nav_slots = store_slots(_nav_db)
 _nav_db.close()
+_nav_store_count = len(init_shop_state(_nav_slots, st.session_state.get("shop_state")))
 st.logo(str(ROOT / "listingguard_logo.svg"), size="large")
 pages = {
     "运营": [
