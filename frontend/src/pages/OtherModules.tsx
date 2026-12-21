@@ -319,97 +319,89 @@ export function CompliancePage({ data, items }: { data: BootstrapData["complianc
   );
 }
 
-export function MonitorPage({ data }: { data: BootstrapData["monitor"] }) {
-  return (
-    <div className="fade-in">
-      <h1 className="page-title">Agent 监控</h1>
-      <div className="glass" style={{ padding: 20, overflowX: "auto" }}>
-        {data.meta && <div className="pill-row" style={{ marginBottom: 12 }}><span className="badge b">run_id {data.meta.run_id.slice(0, 10)}</span><span className="badge g">状态 {data.meta.status === "completed" ? "已完成" : data.meta.status}</span></div>}
-        <table className="data-table">
-          <thead><tr><th>Agent</th><th>调用次数</th><th>平均耗时(ms)</th><th>已导出</th><th>已拦截</th><th>待人工</th><th>已跳过</th></tr></thead>
-          <tbody>
-            {data.summary.map((s) => (
-              <tr key={s.Agent}><td><b>{s.Agent}</b></td><td>{s.调用次数}</td><td>{s.平均耗时毫秒 ?? "—"}</td><td>{s.pass}</td><td>{s.block}</td><td>{s.hold}</td><td>{s.skip}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
+export function SettingsPage({
+  readonly,
+  visionModel,
+  textModel,
+  shopCount,
+}: {
+  readonly: boolean;
+  visionModel: string;
+  textModel: string;
+  shopCount: number;
+}) {
+  const [priceFloorEnabled, setPriceFloorEnabled] = useState(true);
+  const [seasonDays, setSeasonDays] = useState(14);
+  const [minWidth, setMinWidth] = useState(320);
 
-export function EvaluationPage({ data }: { data: BootstrapData }) {
-  const [groupFilter, setGroupFilter] = useState<string | null>(null);
-  return (
-    <div className="fade-in">
-      <h1 className="page-title">数据评测</h1>
-      <div className="pill-row" style={{ marginBottom: 16 }}>
-        <span className="badge b">运行日期 {data.run_date}</span>
-        <span className="badge n">视觉 {data.vision_model}</span>
-        <span className="badge n">文本 {data.text_model}</span>
-      </div>
-      <div className="today-metrics" style={{ marginBottom: 16 }}>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--blue)" }}>{data.correct_count}/{data.products.length}</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>处置正确</div></div>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--green)" }}>{(data.a_high_recall * 100).toFixed(1)}%</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>A 组高风险召回率</div></div>
-        <div className="today-tile"><div className="tv" style={{ color: "var(--green)" }}>{(data.a_low_false_kill * 100).toFixed(1)}%</div><div style={{ fontWeight: 700, color: "var(--sub)" }}>A 组低风险误杀率</div></div>
-      </div>
-      <div className="glass" style={{ padding: 20 }}>
-        <h2 style={{ margin: "0 0 10px", fontSize: 18 }}>分组统计</h2>
-        <div className="today-metrics">
-          {data.evaluation.groups.map((g) => (
-            <button
-              key={g.group}
-              type="button"
-              className={`today-tile-btn${groupFilter === g.group ? " active" : ""}`}
-              onClick={() => setGroupFilter((p) => (p === g.group ? null : g.group))}
-            >
-              <div className="tv" style={{ color: "var(--ink)" }}>{g.correct}/{g.total}</div>
-              <div style={{ fontWeight: 700, color: "var(--sub)" }}>{g.group} 组正确数</div>
-            </button>
-          ))}
-        </div>
-        {groupFilter && (
-          <ProductMiniGrid
-            title={`${groupFilter} 组商品明细`}
-            items={data.products.filter((p) => p.group === groupFilter)}
-            onClose={() => setGroupFilter(null)}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function HistoryPage({ data }: { data: BootstrapData["history"] }) {
-  return (
-    <div className="fade-in">
-      <h1 className="page-title">历史记录</h1>
-      <div className="glass" style={{ padding: 20 }}>
-        <h2 style={{ margin: "0 0 10px", fontSize: 18 }}>评测备份（{data.evaluations.length}）</h2>
-        {data.evaluations.length === 0 ? (
-          <p style={{ color: "var(--sub)" }}>暂无历史备份记录。</p>
-        ) : (
-          <table className="data-table">
-            <thead><tr><th>文件</th><th>大小</th></tr></thead>
-            <tbody>{data.evaluations.map((e) => <tr key={e.文件}><td>{e.文件}</td><td>{e.大小字节} B</td></tr>)}</tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function SettingsPage({ readonly }: { readonly: boolean }) {
   return (
     <div className="fade-in">
       <h1 className="page-title">设置</h1>
-      <div className="glass" style={{ padding: 22 }}>
-        <div className="pill-row">
-          <span className="badge b">运行模式：{readonly ? "只读演示" : "本地完整版"}</span>
-          <span className="badge n">模型调用：{readonly ? "禁用" : "按环境变量"}</span>
-          <span className="badge n">数据库：{readonly ? "只读" : "可写"}</span>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 16 }}>
+        <div className="glass" style={{ padding: 22 }}>
+          <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>模型接口</h2>
+          <div className="pill-row" style={{ marginBottom: 10 }}>
+            <span className="badge b">模式：{readonly ? "安全只读" : "本地完整版"}</span>
+            <span className="badge g">视觉：{visionModel}</span>
+            <span className="badge g">文本：{textModel}</span>
+          </div>
+          <p style={{ color: "var(--sub)", fontSize: 13.5, margin: 0, lineHeight: 1.6 }}>
+            API 密钥仅通过本地环境变量注入，不在前端页面或代码仓库中存储和回显。
+          </p>
         </div>
-        <p style={{ color: "var(--sub)", marginTop: 12 }}>密钥仅在本地环境变量中配置，绝不写入仓库或页面展示。</p>
+
+        <div className="glass" style={{ padding: 22 }}>
+          <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>规则版本</h2>
+          <div className="pill-row" style={{ marginBottom: 10 }}>
+            <span className="badge b">合规判例库 v1.2</span>
+            <span className="badge g">确定性闸门 · 启用</span>
+            <span className="badge g">授权核验 · 启用</span>
+          </div>
+          <p style={{ color: "var(--sub)", fontSize: 13.5, margin: 0, lineHeight: 1.6 }}>
+            覆盖视觉侵权、品牌水印、授权范围、价格下限、尺寸单位与材质完整性检查。
+          </p>
+        </div>
+
+        <div className="glass" style={{ padding: 22 }}>
+          <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>店铺连接</h2>
+          <div className="pill-row" style={{ marginBottom: 10 }}>
+            <span className="badge g">已连接 {shopCount} 店</span>
+            <span className="badge b">SHEIN / Temu / 亚马逊 / 速卖通</span>
+          </div>
+          <p style={{ color: "var(--sub)", fontSize: 13.5, margin: 0, lineHeight: 1.6 }}>
+            通过各平台官方 OAuth/API 授权通道接入，支持在「店铺管理」中统一启停与调整定位。
+          </p>
+        </div>
+
+        <div className="glass" style={{ padding: 22 }}>
+          <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>审批阈值</h2>
+          <div style={{ display: "grid", gap: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13.5, fontWeight: 700 }}>
+              <span>价格下限拦截保护</span>
+              <input type="checkbox" checked={priceFloorEnabled} onChange={(e) => setPriceFloorEnabled(e.target.checked)} />
+            </label>
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13.5, fontWeight: 700 }}>
+              <span>节日窗口预警天数</span>
+              <input
+                type="number"
+                className="text-input rect-input"
+                style={{ width: 96, padding: "6px 10px" }}
+                value={seasonDays}
+                onChange={(e) => setSeasonDays(Number(e.target.value) || 14)}
+              />
+            </label>
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13.5, fontWeight: 700 }}>
+              <span>低分辨率提示阈值 (px)</span>
+              <input
+                type="number"
+                className="text-input rect-input"
+                style={{ width: 96, padding: "6px 10px" }}
+                value={minWidth}
+                onChange={(e) => setMinWidth(Number(e.target.value) || 320)}
+              />
+            </label>
+          </div>
+        </div>
       </div>
     </div>
   );

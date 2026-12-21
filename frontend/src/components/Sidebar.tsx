@@ -5,9 +5,6 @@ import {
   CheckCircle2,
   Shield,
   Store,
-  Cpu,
-  BarChart3,
-  Clock,
   Settings,
 } from "lucide-react";
 import type { ModuleId } from "../types";
@@ -44,9 +41,6 @@ const GROUPS: Array<{
   {
     title: "系统",
     items: [
-      { id: "monitor", label: "Agent 监控", Icon: Cpu },
-      { id: "evaluation", label: "数据评测", Icon: BarChart3 },
-      { id: "history", label: "历史记录", Icon: Clock },
       { id: "settings", label: "设置", Icon: Settings },
     ],
   },

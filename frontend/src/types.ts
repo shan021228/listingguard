@@ -6,9 +6,6 @@ export type ModuleId =
   | "approval"
   | "compliance"
   | "shops"
-  | "monitor"
-  | "evaluation"
-  | "history"
   | "settings";
 
 export interface ProductItem {

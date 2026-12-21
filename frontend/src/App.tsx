@@ -6,10 +6,7 @@ import { TaskCenterPage } from "./pages/TaskCenterPage";
 import {
   ApprovalPage,
   CompliancePage,
-  EvaluationPage,
-  HistoryPage,
   LibraryPage,
-  MonitorPage,
   SettingsPage,
 } from "./pages/OtherModules";
 import type { BootstrapData, DemoApprovalRecord, IntakeTask, ModuleId, ShopCard } from "./types";
@@ -195,10 +192,14 @@ export function App() {
           <ApprovalPage items={items} counts={counts} records={approvalRecords} onApprove={onApprove} onReset={() => setApprovals({})} />
         )}
         {active === "compliance" && <CompliancePage data={data.compliance} items={items} />}
-        {active === "monitor" && <MonitorPage data={data.monitor} />}
-        {active === "evaluation" && <EvaluationPage data={data} />}
-        {active === "history" && <HistoryPage data={data.history} />}
-        {active === "settings" && <SettingsPage readonly={data.readonly} />}
+        {active === "settings" && (
+          <SettingsPage
+            readonly={data.readonly}
+            visionModel={data.vision_model}
+            textModel={data.text_model}
+            shopCount={shops.length}
+          />
+        )}
       </main>
     </div>
   );
