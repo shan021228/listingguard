@@ -25,8 +25,8 @@ from dashboard_visuals import (styled_rows, thumbnail_url, donut_chart,
                                badge_text, risk_badge, stage_label,
                                format_task_stage)
 from intake_service import (PIPELINE_STAGES, advance_intake_task,
-                            create_sourcing_tasks, handle_intake_message,
-                            intake_stage_badge)
+                            create_sourcing_tasks, format_extracted_fields,
+                            handle_intake_message, intake_stage_badge)
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "output" / "products.db"
@@ -129,6 +129,19 @@ def _intake_entry_card():
             role = msg["role"]
             with st.chat_message(role):
                 st.write(msg["text"])
+                ext_pairs = format_extracted_fields(msg.get("extracted"))
+                if ext_pairs:
+                    mode_badge = escape(msg.get("parser_mode") or "演示解析")
+                    chips = "".join(
+                        f'<span class="lg-pill lg-pill-purple">{escape(k)}：{escape(str(v))}</span>'
+                        for k, v in ext_pairs
+                    )
+                    st.markdown(
+                        f'<div class="lg-intake-tags" style="margin:4px 0 8px;">'
+                        f'<span class="lg-pill lg-pill-gray">{mode_badge}</span>'
+                        f'{chips}</div>',
+                        unsafe_allow_html=True,
+                    )
                 cands = msg.get("candidates") or []
                 if cands:
                     cols = st.columns(min(3, len(cands)), gap="small")
@@ -197,7 +210,7 @@ def _intake_entry_card():
         if send_col.button("发送", key="intake_chat_send", type="primary", width="stretch"):
             if prompt_text.strip():
                 new_state, updated_tasks, _reply = handle_intake_message(
-                    prompt_text, chat_state, existing_tasks=tasks
+                    prompt_text, chat_state, existing_tasks=tasks, readonly=DEMO_READONLY
                 )
                 st.session_state["intake_chat"] = new_state
                 st.session_state["intake_tasks"] = updated_tasks

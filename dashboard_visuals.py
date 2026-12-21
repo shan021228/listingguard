@@ -134,7 +134,7 @@ def donut_chart(items, *, legend=True, center_label=False):
     # 中心数字画在同一 Vega 画布内，避免 Streamlit 容器尺寸变化导致 HTML 覆盖层错位。
     center = alt.Chart(pd.DataFrame({"总数": [str(len(items))]})).mark_text(
         fontSize=40, fontWeight="bold", color="#24243B", dy=-8).encode(text="总数:N")
-    caption = alt.Chart(pd.DataFrame({"说明": ["款评测集"]})).mark_text(
+    caption = alt.Chart(pd.DataFrame({"说明": ["款商品"]})).mark_text(
         fontSize=12, color="#77738E", dy=22).encode(text="说明:N")
     return alt.layer(arc, center, caption).configure(background="transparent").configure_view(stroke=None)
 

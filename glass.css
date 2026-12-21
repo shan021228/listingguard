@@ -136,7 +136,15 @@ html, body, [data-testid="stApp"] {
 [class*="st-key-product_block"] { border-color: rgba(220, 38, 38, 0.45); }
 [class*="st-key-product_hold"] { border-color: rgba(217, 119, 6, 0.48); }
 [class*="st-key-product_pass"] { border-color: rgba(22, 163, 74, 0.36); }
-[class*="st-key-product_"] img { border-radius: 14px; object-fit: cover; width: 100%; height: 190px; }
+[class*="st-key-product_"] img {
+  border-radius: 14px;
+  object-fit: contain;
+  aspect-ratio: 3 / 2;
+  width: 100%;
+  height: auto;
+  background: #F6F4FC;
+  padding: 4px;
+}
 [class*="st-key-product_"] button { width: 100%; border-radius: 12px; }
 
 .lg-brand {
@@ -501,9 +509,12 @@ button[kind="primary"] *,
 }
 [class*="st-key-cand_"] img {
   border-radius: 12px;
-  object-fit: cover;
+  object-fit: contain;
+  aspect-ratio: 3 / 2;
   width: 100%;
-  height: 128px;
+  height: auto;
+  background: #F6F4FC;
+  padding: 4px;
 }
 [class*="st-key-intake_task_row_"] {
   padding: 10px 14px;

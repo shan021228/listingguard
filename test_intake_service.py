@@ -6,6 +6,27 @@ from intake_service import (PIPELINE_STAGES, advance_intake_task,
                             search_candidates)
 
 
+def test_three_phrasings_same_requirement_extract_consistent_theme_and_budget():
+    from intake_service import extract_requirement
+    phrasings = (
+        "想上一款适合新年的，30块以内",
+        "过年拍照用的红色背景，不超过30元",
+        "元旦想上个喜庆一点的，预算30元以内",
+    )
+    for text in phrasings:
+        res = extract_requirement(text)
+        assert res["theme"] == "新年", text
+        assert res["price_max"] == 30.0, text
+        assert res["extracted"]["主题"] == "新年"
+        assert res["extracted"]["价格上限"] == "≤ ¥30"
+        assert res["parser_mode"] == "演示解析"
+    # 缺失字段不硬猜
+    minimal = extract_requirement("想上一款适合新年的")
+    assert minimal["extracted"]["主题"] == "新年"
+    assert minimal["extracted"]["颜色"] is None
+    assert minimal["extracted"]["价格上限"] is None
+
+
 def test_new_year_query_returns_only_new_year_within_budget():
     state = {"messages": []}
     tasks = []

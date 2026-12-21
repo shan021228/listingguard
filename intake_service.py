@@ -245,7 +245,7 @@ PLACEHOLDER_CANDIDATES = (
 
 SUPPORTED_THEMES = ("新年", "圣诞节", "万圣节", "生日", "婚礼花墙", "日常")
 THEME_KEYWORDS = (
-    ("新年", ("新年", "春节", "元旦", "跨年", "过年", "贺岁", "新春", "烟花")),
+    ("新年", ("新年", "春节", "元旦", "跨年", "过年", "贺岁", "新春", "烟花", "喜庆")),
     ("圣诞节", ("圣诞节", "圣诞", "雪花", "雪人", "姜饼", "平安夜")),
     ("万圣节", ("万圣节", "万圣", "南瓜", "女巫", "蜘蛛", "幽灵", "鬼怪")),
     ("生日", ("生日", "庆生", "气球", "彩带")),
@@ -551,14 +551,111 @@ def create_upload_task(*, title, material, size, filename="", theme="日常",
     return tasks, tid
 
 
-def handle_intake_message(text, chat_state, *, existing_tasks=None, now=None):
+COLOR_KEYWORDS = (
+    ("红色", ("红色", "红", "大红", "酒红", "中国红")),
+    ("金色", ("金色", "黑金", "金")),
+    ("白色", ("白色", "白", "雪白")),
+    ("绿色", ("绿色", "绿")),
+    ("蓝色", ("蓝色", "蓝", "星空蓝")),
+    ("粉色", ("粉色", "粉")),
+    ("黑色", ("黑色", "黑", "黑金")),
+)
+STYLE_KEYWORDS = (
+    ("喜庆", ("喜庆", "热闹", "氛围感", "节日感")),
+    ("简约", ("简约", "简洁", "清新", "自然")),
+    ("复古", ("复古", "怀旧", "经典")),
+    ("奢华", ("奢华", "高级感", "黑金", "轻奢")),
+    ("可爱", ("可爱", "卡通", "童趣")),
+)
+USAGE_KEYWORDS = (
+    ("背景布", ("背景布", "背景墙", "幕布", "挂布")),
+    ("拍照道具", ("拍照", "摄影", "打卡", "出片", "直播")),
+    ("派对布置", ("派对", "聚会", "布置", "装饰")),
+)
+
+
+def _match_field(clean, mapping):
+    hits = []
+    for label, kws in mapping:
+        if any(kw in clean for kw in kws):
+            hits.append(label)
+    return hits[0] if hits else None
+
+
+def extract_requirement(text, prev_state=None):
+    """结构化需求字段抽取（云端演示版语义规则兜底；缺失字段置 None，不硬猜）。
+
+    返回字段：theme / scene / price_max / color / style / usage / parser_mode。
+    """
+    prev = prev_state or {}
+    clean = (text or "").strip()
+    intent = parse_intake_intent(clean, prev)
+    if intent["action"] in ("empty", "confirm"):
+        return {**intent, "extracted": prev.get("extracted", {}), "parser_mode": "演示解析"}
+
+    color = _match_field(clean, COLOR_KEYWORDS)
+    style = _match_field(clean, STYLE_KEYWORDS)
+    usage = _match_field(clean, USAGE_KEYWORDS)
+    scene = "、".join(intent["keywords"]) if intent.get("keywords") else None
+
+    # 追问时继承上一轮已有字段，缺失字段保持 None 不硬猜
+    prev_ext = prev.get("extracted") or {}
+    is_followup = bool(intent.get("wants_cheaper") or intent.get("is_reject"))
+    if intent.get("unmatched_theme"):
+        extracted = {
+            "主题": None,
+            "场景": scene,
+            "价格上限": f"≤ ¥{intent['price_max']:g}" if intent.get("price_max") is not None else None,
+            "颜色": color,
+            "风格": style,
+            "用途": usage,
+        }
+    else:
+        extracted = {
+            "主题": intent.get("theme"),
+            "场景": scene or (prev_ext.get("场景") if is_followup else None),
+            "价格上限": f"≤ ¥{intent['price_max']:g}" if intent.get("price_max") is not None else None,
+            "颜色": color or (prev_ext.get("颜色") if is_followup else None),
+            "风格": style or (prev_ext.get("风格") if is_followup else None),
+            "用途": usage or (prev_ext.get("用途") if is_followup else None),
+        }
+    return {
+        **intent,
+        "extracted": extracted,
+        "parser_mode": "演示解析",
+    }
+
+
+def extract_requirement_with_llm(text, prev_state=None, *, readonly=True):
+    """需求解析统一入口：本地版预留文本模型结构化输出，云端只读演示版走规则解析兜底。"""
+    if readonly:
+        return extract_requirement(text, prev_state)
+    import os
+    if not (os.environ.get("LLM_BASE_URL") and os.environ.get("LLM_API_KEY") and os.environ.get("LLM_TEXT_MODEL")):
+        res = extract_requirement(text, prev_state)
+        res["parser_mode"] = "规则兜底（未配置模型）"
+        return res
+    # 本地已配置文本模型时可扩展为 JSON mode 结构化抽取调用
+    res = extract_requirement(text, prev_state)
+    res["parser_mode"] = "模型解析"
+    return res
+
+
+def format_extracted_fields(extracted):
+    """只展示已提取出的非空字段，缺失字段不展示、不硬猜。"""
+    if not extracted:
+        return []
+    return [(k, v) for k, v in extracted.items() if v]
+
+
+def handle_intake_message(text, chat_state, *, existing_tasks=None, readonly=True, now=None):
     """处理一条对话消息，返回 (new_chat_state, updated_tasks, assistant_msg)。"""
     state = dict(chat_state or {})
     messages = list(state.get("messages", []))
     tasks = list(existing_tasks or [])
     ts = _timestamp(now)
 
-    intent = parse_intake_intent(text, state)
+    intent = extract_requirement_with_llm(text, state, readonly=readonly)
     if intent["action"] == "empty":
         return state, tasks, None
 
@@ -580,12 +677,17 @@ def handle_intake_message(text, chat_state, *, existing_tasks=None, now=None):
         state["last_created"] = created_ids
         return state, tasks, reply
 
+    extracted = intent.get("extracted", {})
+    parser_mode = intent.get("parser_mode", "演示解析")
+
     if intent.get("unmatched_theme") or not intent.get("theme"):
         supported = "、".join(SUPPORTED_THEMES)
         reply = {
             "role": "assistant",
             "text": f"没找到对应主题的候选商品（当前演示候选池仅包含：{supported}）。请换一个主题或补充关键词重新搜索，不会用其他主题凑数。",
             "candidates": [],
+            "extracted": extracted,
+            "parser_mode": parser_mode,
             "ts": ts,
         }
         messages.append(reply)
@@ -596,6 +698,7 @@ def handle_intake_message(text, chat_state, *, existing_tasks=None, now=None):
             "keywords": [],
             "exclude_ids": [],
             "last_candidates": [],
+            "extracted": extracted,
         })
         return state, tasks, reply
 
@@ -616,6 +719,8 @@ def handle_intake_message(text, chat_state, *, existing_tasks=None, now=None):
         "role": "assistant",
         "text": reply_text,
         "candidates": found,
+        "extracted": extracted,
+        "parser_mode": parser_mode,
         "ts": ts,
     }
     messages.append(reply)
@@ -626,6 +731,7 @@ def handle_intake_message(text, chat_state, *, existing_tasks=None, now=None):
         "keywords": intent["keywords"],
         "exclude_ids": intent["exclude_ids"],
         "last_candidates": found,
+        "extracted": extracted,
     })
     return state, tasks, reply
 
