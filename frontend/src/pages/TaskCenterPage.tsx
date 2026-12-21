@@ -2,13 +2,9 @@ import { useMemo, useState } from "react";
 import { ALL_STORES } from "../data/intake";
 import type { IntakeTask, ProductItem } from "../types";
 
-type ColKey = "选品" | "合规预检" | "类目属性" | "定价" | "人工审批" | "已导出" | "已拦截";
+type ColKey = "人工审批" | "已导出" | "已拦截";
 
 const COLUMNS: Array<{ key: ColKey; color: string }> = [
-  { key: "选品", color: "#7867e8" },
-  { key: "合规预检", color: "#3b82f6" },
-  { key: "类目属性", color: "#6366f1" },
-  { key: "定价", color: "#8b5cf6" },
   { key: "人工审批", color: "#e8a33d" },
   { key: "已导出", color: "#129a52" },
   { key: "已拦截", color: "#e03a2f" },
@@ -49,39 +45,18 @@ function dwellFor(item: ProductItem, idx: number): string {
 
 export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdvanceIntake }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
-  const [stageFilter, setStageFilter] = useState<string>("全部阶段");
+  const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [selected, setSelected] = useState<KanbanCard | null>(null);
 
   const cards = useMemo<KanbanCard[]>(() => {
     const out: KanbanCard[] = [];
 
-    // 1. 会话内新建任务（进入选品 / 合规预检 / 类目属性 / 定价 / 人工审批 / 已导出）
-    intakeTasks.forEach((t) => {
-      const col: ColKey = t.stage;
-      out.push({
-        id: t.id,
-        col,
-        theme: t.theme || "日常",
-        store: t.stores.length === 6 ? "全部6店" : t.stores.join("、"),
-        image_file: "DEMO_NY_黑金跨年.jpg",
-        statusText: t.stage === "已导出" ? "已导出" : "进行中",
-        statusCls: t.stage === "已导出" ? "g" : "b",
-        dwell: "刚刚",
-        stuck: t.risk === "medium",
-        reason: t.note,
-        isHold: t.stage === "人工审批",
-        isIntake: true,
-        intakeId: t.id,
-        stageLabel: t.stage,
-      });
-    });
-
-    // 2. 50 款主数据映射到七列（已导出 18 / 已拦截 24 / 待人工 8）
+    // 50 款主数据（进行中 8 / 已导出 18 / 已拦截 24，合计 50）
     items.forEach((it, idx) => {
       const store = ALL_STORES[idx % ALL_STORES.length];
       let col: ColKey = "已导出";
       let statusText = "已导出";
-      let statusCls: "g" | "r" | "a" | "b" = "g";
+      let statusCls: "g" | "r" | "a" = "g";
       let stuck = false;
 
       if (it.decision === "block") {
@@ -111,96 +86,164 @@ export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdv
       });
     });
 
+    // 会话内新建任务（归入人工审批待推进或已导出）
+    intakeTasks.forEach((t) => {
+      const col: ColKey = t.stage === "已导出" ? "已导出" : "人工审批";
+      out.unshift({
+        id: t.id,
+        col,
+        theme: t.theme || "日常",
+        store: t.stores.length === 6 ? "全部6店" : t.stores.join("、"),
+        image_file: "DEMO_NY_黑金跨年.jpg",
+        statusText: t.stage === "已导出" ? "已导出" : t.stage,
+        statusCls: t.stage === "已导出" ? "g" : "b",
+        dwell: "刚刚",
+        stuck: t.risk === "medium",
+        reason: t.note,
+        isHold: false,
+        isIntake: true,
+        intakeId: t.id,
+        stageLabel: t.stage,
+      });
+    });
+
     return out;
   }, [items, intakeTasks]);
 
   const filtered = useMemo(() => {
     return cards.filter((c) => {
       if (storeFilter !== "全部店铺" && !c.store.includes(storeFilter) && c.store !== "全部6店") return false;
-      if (stageFilter !== "全部阶段" && c.col !== stageFilter) return false;
+      if (stageFilter !== "全部" && c.col !== stageFilter) return false;
       return true;
     });
   }, [cards, storeFilter, stageFilter]);
 
-  const stuckCount = cards.filter((c) => c.stuck).length;
-  const inProgressCount = cards.filter((c) => c.col !== "已导出" && c.col !== "已拦截").length;
+  // 进行中 = counts.held（严格 8，不是 20）；8 + 18 + 24 = 50
+  const inProgressCount = counts.held;
+  const stuckCount = items.filter(
+    (it) =>
+      it.decision === "hold" &&
+      (it.stage === "material_missing" || it.stage === "size_unit" || it.stage === "season_window")
+  ).length;
 
   return (
     <div className="fade-in">
       <h1 className="page-title">任务中心</h1>
 
-      {/* 顶部汇总：进行中 / 已导出 18 / 已拦截 24 / 卡住 */}
-      <div className="tc-metrics">
-        <div className="today-tile">
-          <div className="tv" style={{ color: "var(--blue)" }}>{inProgressCount}</div>
-          <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>进行中</div>
+      {/* 顶部紧凑汇总条：进行中 8 / 已导出 18 / 已拦截 24 / 卡住 6（合计 50） */}
+      <div className="glass tc-summary-strip">
+        <div className="tc-sum-item">
+          <span className="tc-sum-val" style={{ color: "var(--blue)" }}>{inProgressCount}</span>
+          <span className="tc-sum-lbl">进行中</span>
         </div>
-        <div className="today-tile">
-          <div className="tv" style={{ color: "var(--green)" }}>{counts.exported}</div>
-          <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>已导出</div>
+        <div className="tc-sum-sep" />
+        <div className="tc-sum-item">
+          <span className="tc-sum-val" style={{ color: "var(--green)" }}>{counts.exported}</span>
+          <span className="tc-sum-lbl">已导出</span>
         </div>
-        <div className="today-tile">
-          <div className="tv" style={{ color: "var(--red)" }}>{counts.blocked}</div>
-          <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>已拦截</div>
+        <div className="tc-sum-sep" />
+        <div className="tc-sum-item">
+          <span className="tc-sum-val" style={{ color: "var(--red)" }}>{counts.blocked}</span>
+          <span className="tc-sum-lbl">已拦截</span>
         </div>
-        <div className="today-tile">
-          <div className="tv" style={{ color: "var(--amber)" }}>{stuckCount}</div>
-          <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>卡住</div>
+        <div className="tc-sum-sep" />
+        <div className="tc-sum-item">
+          <span className="tc-sum-val" style={{ color: "var(--amber)" }}>{stuckCount}</span>
+          <span className="tc-sum-lbl">卡住</span>
+        </div>
+        <div className="tc-sum-total">
+          合计 <b>{inProgressCount + counts.exported + counts.blocked}</b> 款
         </div>
       </div>
 
-      {/* 按店铺 / 阶段筛选 */}
-      <div className="glass tc-filters">
-        <div className="pill-row">
-          <span style={{ fontSize: 13, fontWeight: 800, color: "var(--sub)", width: 38 }}>店铺</span>
-          {["全部店铺", ...ALL_STORES].map((s) => (
-            <button key={s} className={`pick-chip${storeFilter === s ? " active" : ""}`} onClick={() => setStoreFilter(s)}>
-              {s}
-            </button>
+      {/* 折叠流程进度条：选品 / 合规预检 / 类目属性 / 定价打勾，人工审批高亮 */}
+      <div className="glass tc-flow-bar">
+        {[
+          { label: "选品", state: "done" },
+          { label: "合规预检", state: "done" },
+          { label: "类目属性", state: "done" },
+          { label: "定价", state: "done" },
+          { label: `人工审批 (${counts.held})`, state: "now" },
+          { label: `已导出 (${counts.exported})`, state: "end-g" },
+          { label: `已拦截 (${counts.blocked})`, state: "end-r" },
+        ].map((st, idx, arr) => (
+          <div key={st.label} className="tc-flow-item">
+            <span className={`tc-flow-pill ${st.state}`}>
+              {st.state === "done" ? "✓ " : st.state === "now" ? "● " : ""}
+              {st.label}
+            </span>
+            {idx < arr.length - 1 && <span className="tc-flow-arrow">→</span>}
+          </div>
+        ))}
+      </div>
+
+      {/* 一行筛选：店铺下拉 + 阶段分段 + 显示款数 */}
+      <div className="glass tc-filter-bar">
+        <select
+          className="tc-select"
+          value={storeFilter}
+          onChange={(e) => setStoreFilter(e.target.value)}
+          aria-label="按店铺筛选"
+        >
+          <option value="全部店铺">全部店铺</option>
+          {ALL_STORES.map((s) => (
+            <option key={s} value={s}>{s}</option>
           ))}
-        </div>
-        <div className="pill-row" style={{ marginTop: 10 }}>
-          <span style={{ fontSize: 13, fontWeight: 800, color: "var(--sub)", width: 38 }}>阶段</span>
-          {["全部阶段", ...COLUMNS.map((c) => c.key)].map((st) => (
-            <button key={st} className={`pick-chip${stageFilter === st ? " active" : ""}`} onClick={() => setStageFilter(st)}>
+        </select>
+
+        <div className="seg-toggle" style={{ marginLeft: 0 }}>
+          {(["全部", "人工审批", "已导出", "已拦截"] as const).map((st) => (
+            <button
+              key={st}
+              className={stageFilter === st ? "active" : ""}
+              onClick={() => setStageFilter(st)}
+            >
               {st}
             </button>
           ))}
         </div>
+
+        <span className="tc-count-tag">
+          显示 <b>{filtered.length}</b> / {cards.length} 款
+        </span>
       </div>
 
-      {/* 七列阶段看板 */}
-      <div className="tc-board">
+      {/* 三列等宽看板：人工审批 8 / 已导出 18 / 已拦截 24 */}
+      <div className="tc-board-3">
         {COLUMNS.map((col) => {
           const colCards = filtered.filter((c) => c.col === col.key);
           return (
-            <div key={col.key} className="tc-col">
+            <div key={col.key} className="tc-col-3">
               <div className="tc-col-head">
                 <i style={{ background: col.color }} />
                 <b>{col.key}</b>
                 <span>{colCards.length}</span>
               </div>
-              <div className="tc-col-body">
+              <div className="tc-col-body-3">
                 {colCards.length === 0 ? (
-                  <div className="tc-empty">暂无任务</div>
+                  <div className="tc-empty">当前筛选无任务</div>
                 ) : (
                   colCards.map((card) => (
                     <button
                       key={card.id}
-                      className={`tc-card${card.stuck ? " stuck" : ""}`}
+                      className={`tc-card-3${card.stuck ? " stuck" : ""}`}
                       onClick={() => setSelected(card)}
                     >
-                      <img src={`/demo_images/${card.image_file}`} alt={card.id} />
-                      <div className="tc-card-row">
-                        <span className="tc-code">{card.id}</span>
-                        <span className={`badge ${card.statusCls}`} style={{ fontSize: 10.5, padding: "2px 7px" }}>
-                          {card.statusText}
-                        </span>
+                      <div className="tc-card-3-top">
+                        <img src={`/demo_images/${card.image_file}`} alt={card.id} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="tc-card-row" style={{ marginTop: 0 }}>
+                            <span className="tc-code">{card.id}</span>
+                            <span className={`badge ${card.statusCls}`} style={{ fontSize: 11, padding: "2px 8px" }}>
+                              {card.statusText}
+                            </span>
+                          </div>
+                          <div className="tc-meta" style={{ marginTop: 6, fontSize: 12.5 }}>
+                            {card.theme} · {card.store}
+                          </div>
+                          <div className="tc-dwell" style={{ marginTop: 4 }}>停留 {card.dwell}</div>
+                        </div>
                       </div>
-                      <div className="tc-meta">
-                        {card.theme} · {card.store}
-                      </div>
-                      <div className="tc-dwell">停留 {card.dwell}</div>
                       {card.stuck && <div className="tc-stuck-why">⚠ {card.reason}</div>}
                     </button>
                   ))
