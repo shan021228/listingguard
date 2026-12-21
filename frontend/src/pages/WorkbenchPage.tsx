@@ -94,12 +94,16 @@ export function WorkbenchPage({
         });
         const data = await resp.json();
         if (data?.mode === "live" && Array.isArray(data.results) && data.results.length > 0) {
+          const providerLabel =
+            data.provider === "serper"
+              ? "已通过 Google Shopping 实时比价（SHEIN 优先，含真实售价）"
+              : "已通过 Tavily 联网检索 SHEIN 公开页面";
           setMessages((prev) => [
             ...prev,
             {
               role: "assistant",
-              text: `已通过 Tavily 联网检索 SHEIN 公开页面，找到 ${data.results.length} 款候选（关键词：${data.query}）：`,
-              fields: [...localRes.fields, ["数据源", "SHEIN 联网"]],
+              text: `${providerLabel}，找到 ${data.results.length} 款候选（关键词：${data.query}）：`,
+              fields: [...localRes.fields, ["数据源", data.provider === "serper" ? "实时比价" : "SHEIN 联网"]],
               candidates: data.results,
             },
           ]);

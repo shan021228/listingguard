@@ -1,5 +1,17 @@
 declare const process: { env: Record<string, string | undefined> };
 
+interface SerperShoppingItem {
+  title?: string;
+  source?: string;
+  link?: string;
+  price?: string;
+  extracted_price?: number;
+  imageUrl?: string;
+  rating?: number;
+  ratingCount?: number;
+  delivery?: string;
+}
+
 interface TavilyResult {
   title?: string;
   url?: string;
@@ -91,16 +103,27 @@ function parsePriceYuan(text: string): number | null {
   return null;
 }
 
+function parseSerperPriceYuan(item: SerperShoppingItem): number | null {
+  if (typeof item.extracted_price === "number" && item.extracted_price > 0) {
+    const raw = (item.price || "").trim();
+    if (raw.includes("¥") || raw.includes("￥")) return Math.round(item.extracted_price);
+    return Math.round(item.extracted_price * 7.2);
+  }
+  return item.price ? parsePriceYuan(item.price) : null;
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== "POST") {
     return res.status(405).json({ mode: "fallback", reason: "Method not allowed", results: [] });
   }
 
-  const apiKey = process.env.TAVILY_API_KEY;
-  if (!apiKey) {
+  const serperKey = process.env.SERPER_API_KEY;
+  const tavilyKey = process.env.TAVILY_API_KEY;
+
+  if (!serperKey && !tavilyKey) {
     return res.status(200).json({
       mode: "fallback",
-      reason: "未在 Vercel 环境变量中配置 TAVILY_API_KEY，已回退演示候选池。",
+      reason: "未在 Vercel 环境变量中配置 SERPER_API_KEY 或 TAVILY_API_KEY，已回退演示候选池。",
       results: [],
     });
   }
@@ -112,105 +135,161 @@ export default async function handler(req: any, res: any) {
     const color = body.color ? String(body.color) : null;
     const priceMax = typeof body.priceMax === "number" ? body.priceMax : null;
 
-    const terms = [
+    const baseTerms = [
       theme && THEME_EN[theme] ? THEME_EN[theme] : rawQuery,
       color && COLOR_EN[color] ? COLOR_EN[color] : "",
-      "backdrop background",
+      "backdrop",
     ]
       .filter(Boolean)
       .join(" ");
 
-    const tavilyRes = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        api_key: apiKey,
-        query: terms,
-        search_depth: "basic",
-        include_images: true,
-        max_results: 12,
-        include_domains: ["us.shein.com", "shein.com", "m.shein.com"],
-      }),
-    });
+    // ---------- Tier 1: Serper.dev Google Shopping (real structured prices!) ----------
+    if (serperKey) {
+      const queries = [`SHEIN ${baseTerms}`, baseTerms];
+      for (const q of queries) {
+        const sr = await fetch("https://google.serper.dev/shopping", {
+          method: "POST",
+          headers: {
+            "X-API-KEY": serperKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ q, gl: "us", hl: "en", num: 15 }),
+        });
+        if (!sr.ok) continue;
 
-    if (!tavilyRes.ok) {
-      return res.status(200).json({
-        mode: "fallback",
-        reason: `Tavily 接口返回 ${tavilyRes.status}，已回退演示候选池。`,
-        results: [],
-      });
+        const data = (await sr.json()) as { shopping?: SerperShoppingItem[] };
+        const items = (data.shopping || [])
+          .map((item, idx) => {
+            const yuan = parseSerperPriceYuan(item);
+            const merchant = (item.source || "Google Shopping").trim();
+            const isShein = /shein/i.test(merchant) || /shein/i.test(item.link || "");
+            const metaParts = [
+              yuan !== null && priceMax !== null ? `¥${yuan} ≤ ¥${priceMax}` : null,
+              item.price ? `原价 ${item.price}` : null,
+              item.rating ? `评分 ${item.rating}` : null,
+            ].filter(Boolean);
+            return {
+              id: `SHOP-${isShein ? "SH" : "GS"}-${idx + 1}`,
+              title: (item.title || "背景布候选").trim().slice(0, 52),
+              theme: theme || "联网",
+              tags: [],
+              price_yuan: yuan ?? 0,
+              price_estimated: yuan === null,
+              image_file: "",
+              image_url: item.imageUrl || "",
+              url: item.link || "",
+              source: isShein ? "SHEIN · 实时比价" : `${merchant} · 实时比价`,
+              is_live: true,
+              is_shein: isShein,
+              match_reason: metaParts.join(" · ") || "来自 Google Shopping 实时商品库",
+            };
+          })
+          .filter((it) => it.image_url && it.url)
+          .filter((it) => {
+            if (priceMax === null) return true;
+            return !it.price_estimated && it.price_yuan <= priceMax;
+          })
+          // Prefer SHEIN listings first, then sort by price ascending
+          .sort((a, b) => Number(b.is_shein) - Number(a.is_shein) || a.price_yuan - b.price_yuan)
+          .slice(0, 6);
+
+        if (items.length > 0) {
+          return res.status(200).json({
+            mode: "live",
+            provider: "serper",
+            query: q,
+            priceMax,
+            results: items,
+          });
+        }
+      }
     }
 
-    const data = (await tavilyRes.json()) as TavilyResponse;
-    const images = (data.images || [])
-      .map((img) => (typeof img === "string" ? img : img?.url || ""))
-      .filter((u) => /^https?:\/\//i.test(u));
-
-    const seen = new Set<string>();
-    const rawItems = (data.results || [])
-      .filter((item) => {
-        const u = (item.url || "").trim();
-        if (!u || seen.has(u)) return false;
-        seen.add(u);
-        return true;
-      })
-      .map((item, idx) => {
-        const url = item.url || "";
-        const title = sanitizeTitle(item.title, url);
-        const snippet = sanitizeSnippet(item.content);
-        const price = parsePriceYuan(`${item.title || ""} ${item.content || ""}`);
-        return {
-          id: `WEB-SHEIN-${idx + 1}`,
-          title,
-          theme: theme || "联网",
-          tags: [],
-          price_yuan: price ?? 0,
-          price_estimated: price === null,
-          image_file: "",
-          image_url: images[idx] || "",
-          url,
-          source: "SHEIN · 联网搜索",
-          is_live: true,
-          match_reason: priceMax !== null && price !== null
-            ? `¥${price} ≤ ¥${priceMax} · ${snippet}`
-            : snippet,
-        };
+    // ---------- Tier 2: Tavily web search fallback ----------
+    if (tavilyKey) {
+      const tavilyRes = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: tavilyKey,
+          query: `${baseTerms} background`,
+          search_depth: "basic",
+          include_images: true,
+          max_results: 12,
+          include_domains: ["us.shein.com", "shein.com", "m.shein.com"],
+        }),
       });
 
-    // Strict price filtering when user specified priceMax
-    const withinBudget = priceMax !== null
-      ? rawItems.filter((it) => !it.price_estimated && it.price_yuan <= priceMax)
-      : rawItems;
-    const unknownPrice = priceMax !== null
-      ? rawItems.filter((it) => it.price_estimated)
-      : [];
-    const merged = withinBudget.length > 0 ? [...withinBudget, ...unknownPrice] : unknownPrice;
-    const withRealImg = merged.filter((it) => it.image_url);
-    const results = (withRealImg.length > 0 ? withRealImg : merged).slice(0, 6);
+      if (tavilyRes.ok) {
+        const data = (await tavilyRes.json()) as TavilyResponse;
+        const images = (data.images || [])
+          .map((img) => (typeof img === "string" ? img : img?.url || ""))
+          .filter((u) => /^https?:\/\//i.test(u));
 
-    if (results.length === 0) {
-      return res.status(200).json({
-        mode: "fallback",
-        reason: priceMax !== null
-          ? `未在 SHEIN 公开索引中找到 ≤ ¥${priceMax} 的匹配商品，已回退演示候选池。`
-          : "未在 SHEIN 公开索引中找到匹配商品，已回退演示候选池。",
-        results: [],
-      });
+        const seen = new Set<string>();
+        const rawItems = (data.results || [])
+          .filter((item) => {
+            const u = (item.url || "").trim();
+            if (!u || seen.has(u)) return false;
+            seen.add(u);
+            return true;
+          })
+          .map((item, idx) => {
+            const url = item.url || "";
+            const title = sanitizeTitle(item.title, url);
+            const snippet = sanitizeSnippet(item.content);
+            const price = parsePriceYuan(`${item.title || ""} ${item.content || ""}`);
+            return {
+              id: `WEB-SHEIN-${idx + 1}`,
+              title,
+              theme: theme || "联网",
+              tags: [],
+              price_yuan: price ?? 0,
+              price_estimated: price === null,
+              image_file: "",
+              image_url: images[idx] || "",
+              url,
+              source: "SHEIN · 联网搜索",
+              is_live: true,
+              match_reason: priceMax !== null && price !== null
+                ? `¥${price} ≤ ¥${priceMax} · ${snippet}`
+                : snippet,
+            };
+          });
+
+        const withinBudget = priceMax !== null
+          ? rawItems.filter((it) => !it.price_estimated && it.price_yuan <= priceMax)
+          : rawItems;
+        const unknownPrice = priceMax !== null
+          ? rawItems.filter((it) => it.price_estimated)
+          : [];
+        const merged = withinBudget.length > 0 ? [...withinBudget, ...unknownPrice] : unknownPrice;
+        const withRealImg = merged.filter((it) => it.image_url);
+        const results = (withRealImg.length > 0 ? withRealImg : merged).slice(0, 6);
+
+        if (results.length > 0) {
+          return res.status(200).json({
+            mode: "live",
+            provider: "tavily",
+            query: baseTerms,
+            priceMax,
+            results,
+          });
+        }
+      }
     }
 
-    return res.status(200).json({
-      mode: "live",
-      query: terms,
-      priceMax,
-      results: results.map((r) => ({
-        ...r,
-        price_yuan: r.price_estimated ? (priceMax ?? 0) : r.price_yuan,
-      })),
-    });
-  } catch (err: any) {
     return res.status(200).json({
       mode: "fallback",
-      reason: `联网搜索异常，已回退演示候选池。`,
+      reason: priceMax !== null
+        ? `未找到 ≤ ¥${priceMax} 的实时联网匹配商品，已回退演示候选池。`
+        : "未找到实时联网匹配商品，已回退演示候选池。",
+      results: [],
+    });
+  } catch {
+    return res.status(200).json({
+      mode: "fallback",
+      reason: "联网搜索异常，已回退演示候选池。",
       results: [],
     });
   }
