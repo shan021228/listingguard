@@ -333,13 +333,21 @@ export function ShopsPage({
       </div>
 
       {splitFilter && (
-        <ProductMiniGrid
-          title={`${shops.find((s) => s.id === splitFilter.shopId)?.name ?? splitFilter.shopId} · ${
-            splitFilter.status === "pass" ? "已上架商品" : splitFilter.status === "block" ? "已拦截商品" : "待人工商品"
-          }`}
-          items={getStoreItems(splitFilter.shopId, splitFilter.status)}
-          onClose={() => setSplitFilter(null)}
-        />
+        <div className="scrim" onClick={() => setSplitFilter(null)}>
+          <div
+            className="modal"
+            style={{ width: "min(960px, 94vw)", maxHeight: "86vh", overflowY: "auto", padding: "20px 22px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ProductMiniGrid
+              title={`${shops.find((s) => s.id === splitFilter.shopId)?.name ?? splitFilter.shopId} · ${
+                splitFilter.status === "pass" ? "已上架商品" : splitFilter.status === "block" ? "已拦截商品" : "待人工商品"
+              }`}
+              items={getStoreItems(splitFilter.shopId, splitFilter.status)}
+              onClose={() => setSplitFilter(null)}
+            />
+          </div>
+        </div>
       )}
 
       {active && (
