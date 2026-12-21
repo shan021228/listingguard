@@ -26,11 +26,50 @@ const COLOR_EN: Record<string, string> = {
   蓝色: "blue",
 };
 
+function cleanTitleFromUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const seg = u.pathname.split("/").filter(Boolean).pop() || "";
+    const noHtml = seg.replace(/\.html?$/i, "").replace(/-p-\d+.*$/i, "").replace(/[-_]+/g, " ").trim();
+    if (noHtml.length >= 4 && !/^https?$/i.test(noHtml)) {
+      return noHtml.slice(0, 48);
+    }
+  } catch {
+    // ignore
+  }
+  return "SHEIN 背景布候选";
+}
+
+function sanitizeTitle(rawTitle: string | undefined, url: string): string {
+  const t = (rawTitle || "").replace(/\s*\|\s*SHEIN.*$/i, "").trim();
+  if (!t || /^https?:\/\//i.test(t) || /^welcome to shein$/i.test(t) || t.length < 4) {
+    return cleanTitleFromUrl(url);
+  }
+  return t.slice(0, 48);
+}
+
+function sanitizeSnippet(raw: string | undefined): string {
+  const s = (raw || "")
+    .replace(/\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/Just watched\s*/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (s.length < 6) return "来自搜索引擎公开收录的 SHEIN 商品页";
+  return s.slice(0, 56);
+}
+
 function parsePriceYuan(text: string): number | null {
   const usd = text.match(/\$\s*(\d+(?:\.\d{1,2})?)/);
-  if (usd) return Math.round(Number(usd[1]) * 7.2);
+  if (usd) {
+    const val = Math.round(Number(usd[1]) * 7.2);
+    return val > 0 && val < 5000 ? val : null;
+  }
   const cny = text.match(/(?:¥|￥|RMB)\s*(\d+(?:\.\d{1,2})?)/i);
-  if (cny) return Math.round(Number(cny[1]));
+  if (cny) {
+    const val = Math.round(Number(cny[1]));
+    return val > 0 && val < 5000 ? val : null;
+  }
   return null;
 }
 
@@ -71,7 +110,7 @@ export default async function handler(req: any, res: any) {
         query: terms,
         search_depth: "basic",
         include_images: true,
-        max_results: 8,
+        max_results: 12,
         include_domains: ["us.shein.com", "shein.com", "m.shein.com"],
       }),
     });
@@ -89,30 +128,52 @@ export default async function handler(req: any, res: any) {
       .map((img) => (typeof img === "string" ? img : img?.url || ""))
       .filter((u) => /^https?:\/\//i.test(u));
 
-    const results = (data.results || []).slice(0, 6).map((item, idx) => {
-      const title = (item.title || "SHEIN 背景布候选").replace(/\s*\|\s*SHEIN.*$/i, "").trim();
-      const snippet = (item.content || "").trim();
-      const price = parsePriceYuan(`${title} ${snippet}`);
-      return {
-        id: `WEB-SHEIN-${idx + 1}`,
-        title: title.slice(0, 48),
-        theme: theme || "联网",
-        tags: [],
-        price_yuan: price ?? (priceMax ? Math.min(priceMax, 28) : 28),
-        price_estimated: price === null,
-        image_file: "",
-        image_url: images[idx] || "",
-        url: item.url || "",
-        source: "SHEIN · 联网搜索",
-        is_live: true,
-        match_reason: snippet ? snippet.slice(0, 46) : "来自搜索引擎公开收录的 SHEIN 商品页",
-      };
-    });
+    const seen = new Set<string>();
+    const rawItems = (data.results || [])
+      .filter((item) => {
+        const u = (item.url || "").trim();
+        if (!u || seen.has(u)) return false;
+        seen.add(u);
+        return true;
+      })
+      .map((item, idx) => {
+        const url = item.url || "";
+        const title = sanitizeTitle(item.title, url);
+        const snippet = sanitizeSnippet(item.content);
+        const price = parsePriceYuan(`${item.title || ""} ${item.content || ""}`);
+        return {
+          id: `WEB-SHEIN-${idx + 1}`,
+          title,
+          theme: theme || "联网",
+          tags: [],
+          price_yuan: price ?? 0,
+          price_estimated: price === null,
+          image_file: "",
+          image_url: images[idx] || "",
+          url,
+          source: "SHEIN · 联网搜索",
+          is_live: true,
+          match_reason: priceMax !== null && price !== null
+            ? `¥${price} ≤ ¥${priceMax} · ${snippet}`
+            : snippet,
+        };
+      });
+
+    // Strict price filtering when user specified priceMax
+    const withinBudget = priceMax !== null
+      ? rawItems.filter((it) => !it.price_estimated && it.price_yuan <= priceMax)
+      : rawItems;
+    const unknownPrice = priceMax !== null
+      ? rawItems.filter((it) => it.price_estimated)
+      : [];
+    const results = (withinBudget.length > 0 ? [...withinBudget, ...unknownPrice] : unknownPrice).slice(0, 6);
 
     if (results.length === 0) {
       return res.status(200).json({
         mode: "fallback",
-        reason: "未在 SHEIN 公开索引中找到匹配商品，已回退演示候选池。",
+        reason: priceMax !== null
+          ? `未在 SHEIN 公开索引中找到 ≤ ¥${priceMax} 的匹配商品，已回退演示候选池。`
+          : "未在 SHEIN 公开索引中找到匹配商品，已回退演示候选池。",
         results: [],
       });
     }
@@ -120,7 +181,11 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json({
       mode: "live",
       query: terms,
-      results,
+      priceMax,
+      results: results.map((r) => ({
+        ...r,
+        price_yuan: r.price_estimated ? (priceMax ?? 0) : r.price_yuan,
+      })),
     });
   } catch (err: any) {
     return res.status(200).json({

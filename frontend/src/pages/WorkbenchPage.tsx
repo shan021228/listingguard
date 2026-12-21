@@ -289,7 +289,7 @@ export function WorkbenchPage({
                                   <div style={{ fontWeight: 800, marginTop: 8, fontSize: 14, display: "flex", alignItems: "baseline", gap: 6, justifyContent: "space-between" }}>
                                     <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.title}</span>
                                     <span style={{ fontFamily: "var(--num)", color: "var(--blue)", flex: "0 0 auto" }}>
-                                      {c.price_estimated ? `约¥${c.price_yuan}` : `¥${c.price_yuan}`}
+                                      {c.price_estimated ? "待核价" : `¥${c.price_yuan}`}
                                     </span>
                                   </div>
                                   <div className="pill-row" style={{ marginTop: 4 }}>

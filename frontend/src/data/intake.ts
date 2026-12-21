@@ -51,9 +51,9 @@ export function extractAndSearch(
   const clean = text.trim();
   const detectedTheme = THEME_MAP.find(([, kws]) => kws.some((k) => clean.includes(k)))?.[0] ?? null;
   const priceMatch =
-    clean.match(/(\d+(?:\.\d+)?)\s*(?:元|块|rmb|¥)/i) ||
-    clean.match(/(?:不超过|低于|最多|预算)\s*(\d+(?:\.\d+)?)/) ||
-    clean.match(/(\d+(?:\.\d+)?)\s*(?:以内|以下|内)/);
+    clean.match(/(\d+(?:\.\d+)?)\s*(?:元|块|快|园|rmb|¥|￥|块钱|快钱)/i) ||
+    clean.match(/(?:不超过|不超|低于|最多|预算|小于|低于|控制在)\s*(\d+(?:\.\d+)?)/) ||
+    clean.match(/(\d+(?:\.\d+)?)\s*(?:以内|以下|之内|的以下|内|左右)/);
   const explicitMax = priceMatch ? Number(priceMatch[1]) : null;
   const wantsCheaper = /(太贵|更便宜|便宜点|便宜些|再便宜|低价)/.test(clean);
   const isReject = /(不是|不要|换一批|换个|不喜欢|不合适|重新找)/.test(clean);
