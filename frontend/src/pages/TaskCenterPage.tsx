@@ -25,6 +25,11 @@ interface KanbanCard {
   isIntake?: boolean;
   intakeId?: string;
   stageLabel: string;
+  title?: string;
+  priceYuan?: number;
+  stores?: string[];
+  autoApproved?: boolean;
+  userEdited?: boolean;
 }
 
 interface Props {
@@ -35,6 +40,7 @@ interface Props {
   onClearHighlight?: () => void;
   onGoApproval: () => void;
   onAdvanceIntake: (id: string) => void;
+  onUpdateIntake?: (id: string, patch: Partial<Pick<IntakeTask, "title" | "price_yuan" | "stores" | "stage">>) => void;
 }
 
 function dwellFor(item: ProductItem, idx: number): string {
@@ -45,11 +51,25 @@ function dwellFor(item: ProductItem, idx: number): string {
   return `${20 + (idx % 7) * 5}m`;
 }
 
-export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = [], onClearHighlight, onGoApproval, onAdvanceIntake }: Props) {
+export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = [], onClearHighlight, onGoApproval, onUpdateIntake }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
   const [selected, setSelected] = useState<KanbanCard | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editPrice, setEditPrice] = useState("");
+  const [editStage, setEditStage] = useState<IntakeTask["stage"]>("已导出");
+  const [editStores, setEditStores] = useState<string[]>([]);
+
+  const openCard = (card: KanbanCard) => {
+    setSelected(card);
+    if (card.isIntake) {
+      setEditTitle(card.title || card.id);
+      setEditPrice(card.priceYuan ? String(card.priceYuan) : "28");
+      setEditStage(card.col === "已拦截" ? "已拦截" : card.col === "人工审批" ? "人工审批" : "已导出");
+      setEditStores(card.stores && card.stores.length ? [...card.stores] : [...ALL_STORES]);
+    }
+  };
 
   const cards = useMemo<KanbanCard[]>(() => {
     const out: KanbanCard[] = [];
@@ -89,24 +109,29 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
       });
     });
 
-    // 会话内新建任务（归入人工审批待推进或已导出）
+    // 会话内新建任务（自动审批直达已导出；用户不满意可随时编辑修改）
     intakeTasks.forEach((t) => {
-      const col: ColKey = t.stage === "已导出" ? "已导出" : "人工审批";
+      const col: ColKey = t.stage === "已导出" ? "已导出" : t.stage === "已拦截" ? "已拦截" : "人工审批";
       out.unshift({
         id: t.id,
         col,
         theme: t.theme || "日常",
         store: t.stores.length === 6 ? "全部6店" : t.stores.join("、"),
         image_file: "DEMO_NY_黑金跨年.jpg",
-        statusText: t.stage === "已导出" ? "已导出" : t.stage,
-        statusCls: t.stage === "已导出" ? "g" : "b",
-        dwell: "刚刚",
-        stuck: t.risk === "medium",
+        statusText: t.stage === "已导出" ? (t.user_edited ? "已导出·已改" : "已导出·自动") : t.stage === "已拦截" ? "已拦截" : t.stage,
+        statusCls: t.stage === "已导出" ? "g" : t.stage === "已拦截" ? "r" : "b",
+        dwell: t.stage === "已导出" ? "已完成" : "自动推进中…",
+        stuck: false,
         reason: t.note,
         isHold: false,
         isIntake: true,
         intakeId: t.id,
         stageLabel: t.stage,
+        title: t.title,
+        priceYuan: t.price_yuan,
+        stores: t.stores,
+        autoApproved: t.auto_approved,
+        userEdited: t.user_edited,
       });
     });
 
@@ -269,7 +294,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
                     <button
                       key={card.id}
                       className={`tc-card-3${card.stuck ? " stuck" : ""}${isNew ? " new-hl" : ""}`}
-                      onClick={() => { setSelected(card); if (isNew && onClearHighlight) onClearHighlight(); }}
+                      onClick={() => { openCard(card); if (isNew && onClearHighlight) onClearHighlight(); }}
                     >
                       <div className="tc-card-3-top">
                         <img src={`/demo_images/${card.image_file}`} alt={card.id} />
@@ -327,16 +352,71 @@ export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = []
                 <div style={{ fontSize: 13.5, color: "var(--sub)", marginTop: 4, lineHeight: 1.6 }}>{selected.reason}</div>
               </div>
             </div>
+
+            {selected.isIntake && selected.intakeId && onUpdateIntake && (
+              <div className="glass" style={{ padding: 14, marginTop: 14, background: "rgba(246, 244, 252, 0.72)" }}>
+                <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+                  <b style={{ fontSize: 14 }}>最终结果 · 可手动修改</b>
+                  {selected.autoApproved && !selected.userEdited && <span className="badge g">自动审批通过</span>}
+                  {selected.userEdited && <span className="badge b">已手动调整</span>}
+                </div>
+                <div style={{ display: "grid", gap: 10 }}>
+                  <div className="field-wrap">
+                    <label className="field-lbl">商品标题</label>
+                    <input className="text-input rect-input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                    <div className="field-wrap">
+                      <label className="field-lbl">建议售价 (¥)</label>
+                      <input className="text-input rect-input" type="number" min={1} value={editPrice} onChange={(e) => setEditPrice(e.target.value)} />
+                    </div>
+                    <div className="field-wrap">
+                      <label className="field-lbl">最终状态</label>
+                      <select className="text-input rect-input" value={editStage} onChange={(e) => setEditStage(e.target.value as IntakeTask["stage"])}>
+                        <option value="已导出">已导出（上架）</option>
+                        <option value="人工审批">退回人工审批</option>
+                        <option value="已拦截">已拦截（下架）</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="field-wrap">
+                    <label className="field-lbl">上架店铺</label>
+                    <div className="pill-row">
+                      {ALL_STORES.map((sid) => (
+                        <button
+                          key={sid}
+                          type="button"
+                          className={`pick-chip${editStores.includes(sid) ? " active" : ""}`}
+                          onClick={() =>
+                            setEditStores((prev) =>
+                              prev.includes(sid) ? (prev.length > 1 ? prev.filter((x) => x !== sid) : prev) : [...prev, sid]
+                            )
+                          }
+                        >
+                          {sid}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
-              {selected.isIntake && selected.intakeId && selected.col !== "已导出" && (
+              {selected.isIntake && selected.intakeId && onUpdateIntake && (
                 <button
                   className="btn primary"
                   onClick={() => {
-                    onAdvanceIntake(selected.intakeId!);
+                    onUpdateIntake(selected.intakeId!, {
+                      title: editTitle.trim() || selected.title,
+                      price_yuan: Number(editPrice) || selected.priceYuan,
+                      stage: editStage,
+                      stores: editStores,
+                    });
                     setSelected(null);
                   }}
                 >
-                  推进下一阶段 →
+                  保存修改
                 </button>
               )}
               {selected.isHold && !selected.isIntake && (

@@ -98,6 +98,30 @@ export function App() {
               setIntakeTasks((prev) => [...ts, ...prev]);
               setHighlightedTaskIds(ts.map((t) => t.id));
               setActive("tasks");
+              // 自动推进完整流水线：合规预检 → 类目属性 → 定价 → 人工审批 → 已导出（自动审批）
+              const ids = new Set(ts.map((t) => t.id));
+              const stages: Array<{ stage: IntakeTask["stage"]; delay: number; note?: string; auto?: boolean }> = [
+                { stage: "类目属性", delay: 320 },
+                { stage: "定价", delay: 640 },
+                { stage: "人工审批", delay: 960 },
+                { stage: "已导出", delay: 1320, note: "自动审批通过 · 已生成最终商品包，不满意可随时修改", auto: true },
+              ];
+              stages.forEach(({ stage, delay, note, auto }) => {
+                window.setTimeout(() => {
+                  setIntakeTasks((prev) =>
+                    prev.map((t) =>
+                      ids.has(t.id) && !t.user_edited
+                        ? {
+                            ...t,
+                            stage,
+                            note: note ?? t.note,
+                            auto_approved: auto ? true : t.auto_approved,
+                          }
+                        : t
+                    )
+                  );
+                }, delay);
+              });
             }}
             onOpenShop={(sid) => {
               setFocusedShop(sid);
@@ -189,8 +213,13 @@ export function App() {
               setIntakeTasks((prev) =>
                 prev.map((t) => {
                   const idx = STAGE_ORDER.indexOf(t.stage);
-                  return t.id === id && idx < STAGE_ORDER.length - 1 ? { ...t, stage: STAGE_ORDER[idx + 1] } : t;
+                  return t.id === id && idx >= 0 && idx < STAGE_ORDER.length - 1 ? { ...t, stage: STAGE_ORDER[idx + 1] } : t;
                 })
+              )
+            }
+            onUpdateIntake={(id, patch) =>
+              setIntakeTasks((prev) =>
+                prev.map((t) => (t.id === id ? { ...t, ...patch, user_edited: true } : t))
               )
             }
           />

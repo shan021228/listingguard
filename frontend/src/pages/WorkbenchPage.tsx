@@ -167,10 +167,11 @@ export function WorkbenchPage({
       theme: c.theme,
       stores: [...targetStores],
       stage: "合规预检",
-      human_node: "选品确认",
+      human_node: "自动审批",
       risk: "low",
       note: c.match_reason || "主题匹配通过",
       created_at: now,
+      price_yuan: c.price_yuan || undefined,
     };
     // 「是这个」与「勾选」状态互不干扰：不清空 pickedIds
     onCreateTasks([newTask]);
@@ -188,10 +189,11 @@ export function WorkbenchPage({
       theme: c.theme,
       stores: [...targetStores],
       stage: "合规预检",
-      human_node: "选品确认",
+      human_node: "自动审批",
       risk: "low",
       note: c.match_reason || "主题匹配通过",
       created_at: now,
+      price_yuan: c.price_yuan || undefined,
     }));
     setPickedIds((prev) => prev.filter((id) => !cands.some((c) => c.id === id)));
     onCreateTasks(newTasks);
