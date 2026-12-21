@@ -120,19 +120,35 @@ export function App() {
     });
   }, [shops, publishEntries]);
 
-  // 实时联动：已分配商品列表同步包含所有会话内「已上架」回执，确保「店铺进度 / 已分配条数 / 时间线」三处严格一致
+  // 实时联动：已分配商品列表同步包含所有会话内「已上架」回执，且明确区分「已上架」与基线「待上架」
   const liveAssignments = useMemo(() => {
-    const base = data?.shops.assignments ?? [];
+    const base = (data?.shops.assignments ?? []).map((row) => {
+      const key = `${String(row["商品编号"])}__${String(row["店铺"])}`;
+      const isPub = publishEntries[key]?.status === "published";
+      return { ...row, 状态: isPub ? "已上架" : "待上架" };
+    });
     const publishedList = Object.values(publishEntries).filter((e) => e.status === "published");
     if (publishedList.length === 0) return base;
-    const added = publishedList.map((e) => ({
-      店铺: e.store,
-      商品编号: e.productId,
-      标题: e.title,
-      "价格（分）": e.priceYuan * 100,
-    }));
+    const baseKeys = new Set(base.map((r) => `${String(r["商品编号"])}__${String(r["店铺"])}`));
+    const added = publishedList
+      .filter((e) => !baseKeys.has(`${e.productId}__${e.store}`))
+      .map((e) => ({
+        店铺: e.store,
+        商品编号: e.productId,
+        标题: e.title,
+        "价格（分）": e.priceYuan * 100,
+        状态: "已上架",
+      }));
     return [...added, ...base];
   }, [data, publishEntries]);
+
+  const preferredStoresByProduct = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    intakeTasks.forEach((t) => {
+      map[t.id] = t.stores;
+    });
+    return map;
+  }, [intakeTasks]);
 
   const onApprove = (id: string, result: "通过" | "驳回") => {
     const target = items.find((p) => p.id === id);
@@ -363,6 +379,7 @@ export function App() {
         <PublishModal
           candidates={publishQueue.items}
           skippedCount={publishQueue.skipped}
+          preferredStoresByProduct={preferredStoresByProduct}
           existingMap={publishEntries}
           onUpdateEntries={onUpdatePublishEntries}
           onClose={() => setPublishQueue(null)}

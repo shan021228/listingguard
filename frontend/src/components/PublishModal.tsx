@@ -35,21 +35,25 @@ export function variantForStore(it: ProductItem, store: string): { title: string
 interface Props {
   candidates: ProductItem[];
   skippedCount?: number;
+  preferredStoresByProduct?: Record<string, string[]>;
   existingMap: Record<string, StorePublishEntry>;
   onUpdateEntries: (entries: StorePublishEntry[]) => void;
   onClose: () => void;
 }
 
-export function PublishModal({ candidates, skippedCount = 0, existingMap, onUpdateEntries, onClose }: Props) {
+export function PublishModal({ candidates, skippedCount = 0, preferredStoresByProduct = {}, existingMap, onUpdateEntries, onClose }: Props) {
   const eligible = useMemo(() => candidates.filter((c) => c.decision === "pass"), [candidates]);
   const totalSkipped = skippedCount + (candidates.length - eligible.length);
 
-  // Per-product, per-store checked state (default: all unpublished stores checked for single item; 店1 for batch)
+  // 严格继承对话阶段所选店铺（如单选店3则弹窗默认只勾店3）；未指定时默认只勾店1，不默认全选6店
   const [checkedKeys, setCheckedKeys] = useState<string[]>(() => {
     const out: string[] = [];
-    const defaultStores = eligible.length === 1 ? ALL_STORES : [ALL_STORES[0]];
     eligible.forEach((it) => {
-      defaultStores.forEach((s) => {
+      const targetStores =
+        preferredStoresByProduct[it.id] && preferredStoresByProduct[it.id].length > 0
+          ? preferredStoresByProduct[it.id]
+          : [ALL_STORES[0]];
+      targetStores.forEach((s) => {
         const key = `${it.id}__${s}`;
         if (existingMap[key]?.status !== "published" && existingMap[key]?.status !== "publishing") {
           out.push(key);

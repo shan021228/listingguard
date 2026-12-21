@@ -294,7 +294,7 @@ export function ShopsPage({
               </div>
               <div className="split-grid" onClick={(e) => e.stopPropagation()}>
                 {([
-                  { key: "pass" as const, val: s.allocated, lbl: "已上架", color: "var(--green)" },
+                  { key: "pass" as const, val: s.allocated, lbl: "已分配", color: "var(--green)" },
                   { key: "block" as const, val: s.blocked_est, lbl: "已拦截", color: "var(--red)" },
                   { key: "hold" as const, val: s.held_est, lbl: "待人工", color: "var(--amber)" },
                 ]).map((b) => {
@@ -400,7 +400,11 @@ export function ShopsPage({
                   <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>{row["商品编号"]}</td>
                   <td>{row["标题"]}</td>
                   <td style={{ fontFamily: "var(--num)" }}>{row["价格（分）"]}</td>
-                  <td><span className="badge g">待上架</span></td>
+                  <td>
+                    <span className={`badge ${row["状态"] === "已上架" ? "b" : "g"}`}>
+                      {row["状态"] || "待上架"}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
