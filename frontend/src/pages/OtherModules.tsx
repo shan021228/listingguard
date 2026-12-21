@@ -29,18 +29,34 @@ export function LibraryPage({
   publishEntries?: Record<string, StorePublishEntry>;
   onRequestPublish?: (items: ProductItem[]) => void;
 }) {
-  const [filter, setFilter] = useState<"all" | "pass" | "block" | "hold">(initialFilter);
+  const [filter, setFilter] = useState<"all" | "pass" | "published" | "block" | "hold">(initialFilter);
   const [detail, setDetail] = useState<ProductItem | null>(null);
-  const visible = items.filter((i) => filter === "all" || i.decision === filter);
+  const visible = items.filter((i) => {
+    if (filter === "all") return true;
+    const pubCnt = storePublishStats(i.id, publishEntries).published;
+    if (filter === "published") return i.decision === "pass" && pubCnt > 0;
+    if (filter === "pass") return i.decision === "pass" && pubCnt === 0;
+    return i.decision === filter;
+  });
+  const readyCnt = items.filter((i) => i.decision === "pass" && storePublishStats(i.id, publishEntries).published === 0).length;
+  const pubCntTotal = items.filter((i) => i.decision === "pass" && storePublishStats(i.id, publishEntries).published > 0).length;
 
   return (
     <div className="fade-in">
       <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 16 }}>
         <h1 className="page-title" style={{ margin: 0 }}>商品库</h1>
         <div className="pill-row">
-          {(["all", "pass", "block", "hold"] as const).map((k) => (
+          {(["all", "pass", "published", "block", "hold"] as const).map((k) => (
             <button key={k} className={`pick-chip${filter === k ? " active" : ""}`} onClick={() => setFilter(k)}>
-              {k === "all" ? `全部 ${items.length}` : k === "pass" ? "待上架" : k === "block" ? "已拦截" : "待人工"}
+              {k === "all"
+                ? `全部 ${items.length}`
+                : k === "pass"
+                ? `待上架 ${readyCnt}`
+                : k === "published"
+                ? `已上架 ${pubCntTotal}`
+                : k === "block"
+                ? "已拦截"
+                : "待人工"}
             </button>
           ))}
           {onRequestPublish && (

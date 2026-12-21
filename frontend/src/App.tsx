@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { PublishModal, type StorePublishEntry } from "./components/PublishModal";
+import { ALL_STORES } from "./data/intake";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
 import { TaskCenterPage } from "./pages/TaskCenterPage";
@@ -88,14 +89,19 @@ export function App() {
     return [...added, ...base];
   }, [data, approvals, intakeTasks]);
 
-  const counts = useMemo(
-    () => ({
-      exported: items.filter((i) => i.decision === "pass").length,
+  const counts = useMemo(() => {
+    const passItems = items.filter((i) => i.decision === "pass");
+    const publishedCount = passItems.filter((it) =>
+      ALL_STORES.some((s) => publishEntries[`${it.id}__${s}`]?.status === "published")
+    ).length;
+    const readyCount = passItems.length - publishedCount;
+    return {
+      exported: readyCount,
+      published: publishedCount,
       blocked: items.filter((i) => i.decision === "block").length,
       held: items.filter((i) => i.decision === "hold").length,
-    }),
-    [items]
-  );
+    };
+  }, [items, publishEntries]);
 
   // 实时联动：仅「上架回执为 published」的 款×店 计入对应店铺的上架数量、进度环与时间线
   const liveShops = useMemo(() => {
@@ -243,6 +249,7 @@ export function App() {
             shops={liveShops}
             items={items}
             intakeTasks={intakeTasks}
+            publishEntries={publishEntries}
             focusedId={focusedShop}
             onFocus={setFocusedShop}
             onToggle={(id) =>

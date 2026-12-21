@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ProductMiniGrid } from "../components/ProductMiniGrid";
+import type { StorePublishEntry } from "../components/PublishModal";
 import { ALL_STORES, PLATFORMS } from "../data/intake";
 import type { IntakeTask, ProductItem, ShopCard } from "../types";
 
@@ -7,6 +8,7 @@ interface Props {
   shops: ShopCard[];
   items?: ProductItem[];
   intakeTasks?: IntakeTask[];
+  publishEntries?: Record<string, StorePublishEntry>;
   focusedId: string | null;
   onFocus: (id: string) => void;
   onToggle: (id: string) => void;
@@ -78,6 +80,7 @@ export function ShopsPage({
   shops,
   items = [],
   intakeTasks = [],
+  publishEntries = {},
   focusedId,
   onFocus,
   onToggle,
@@ -283,6 +286,10 @@ export function ShopsPage({
                     <span className="badge b">{s.platform}</span>
                     <span className="badge a">{s.position}</span>
                     <span className={`badge ${s.enabled ? "g" : "n"}`}>{s.status_label}</span>
+                    {(() => {
+                      const pubCnt = Object.values(publishEntries).filter((e) => e.store === s.id && e.status === "published").length;
+                      return pubCnt > 0 ? <span className="badge b">已上架 {pubCnt}</span> : null;
+                    })()}
                   </div>
                 </div>
                 <Ring pct={s.progress_pct} allocated={s.allocated} cap={s.daily_cap} color={color} />
