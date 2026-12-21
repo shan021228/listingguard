@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
+import { TaskCenterPage } from "./pages/TaskCenterPage";
 import {
   ApprovalPage,
   CompliancePage,
@@ -10,7 +11,6 @@ import {
   LibraryPage,
   MonitorPage,
   SettingsPage,
-  TasksPage,
 } from "./pages/OtherModules";
 import type { BootstrapData, DemoApprovalRecord, IntakeTask, ModuleId, ShopCard } from "./types";
 
@@ -87,7 +87,7 @@ export function App() {
         blockedCount={counts.blocked}
         shopCount={shops.length}
       />
-      <main className="main">
+      <main className={`main${active === "tasks" ? " wide" : ""}`}>
         {active === "workbench" && (
           <WorkbenchPage
             items={items}
@@ -176,10 +176,12 @@ export function App() {
         )}
         {active === "library" && <LibraryPage items={items} initialFilter={libFilter} />}
         {active === "tasks" && (
-          <TasksPage
-            dbTasks={data.tasks}
+          <TaskCenterPage
+            items={items}
             intakeTasks={intakeTasks}
-            onAdvance={(id) =>
+            counts={counts}
+            onGoApproval={() => setActive("approval")}
+            onAdvanceIntake={(id) =>
               setIntakeTasks((prev) =>
                 prev.map((t) => {
                   const idx = STAGE_ORDER.indexOf(t.stage);

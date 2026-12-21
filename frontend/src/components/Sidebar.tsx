@@ -30,7 +30,7 @@ const GROUPS: Array<{
     items: [
       { id: "workbench", label: "工作台", Icon: LayoutGrid },
       { id: "library", label: "商品库", Icon: Package, badgeKey: "prod" },
-      { id: "tasks", label: "上架任务", Icon: Layers },
+      { id: "tasks", label: "任务中心", Icon: Layers },
       { id: "approval", label: "审批中心", Icon: CheckCircle2, badgeKey: "held" },
     ],
   },
