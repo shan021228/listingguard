@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ProductMiniGrid } from "../components/ProductMiniGrid";
-import type { BootstrapData, DemoApprovalRecord, IntakeTask, ProductItem } from "../types";
+import type { BootstrapData, DemoApprovalRecord, IntakeTask, ProductItem, ShopCard } from "../types";
 
 export function LibraryPage({
   items,
@@ -27,16 +27,21 @@ export function LibraryPage({
       </div>
       <div className="prod-grid">
         {visible.map((it) => (
-          <div key={it.id} className={`prod-card ${it.decision}`} onClick={() => setDetail(it)} style={{ cursor: "pointer" }}>
-            <img src={`/demo_images/${it.image_file}`} alt={it.id} />
-            <div className="pill-row" style={{ justifyContent: "space-between", marginTop: 8 }}>
-              <b style={{ fontFamily: "var(--num)" }}>{it.id}</b>
-              <span className={`badge ${it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`}>
-                {it.decision === "pass" ? "已导出" : it.decision === "block" ? "已拦截" : "待人工"}
-              </span>
+          <button key={it.id} type="button" className={`prod-card ${it.decision}`} onClick={() => setDetail(it)}>
+            <div className="pc-thumb">
+              <img src={`/demo_images/${it.image_file}`} alt={it.id} />
             </div>
-            <div style={{ fontSize: 13, color: "var(--sub)", marginTop: 4 }}>{it.theme} · {it.style}</div>
-          </div>
+            <div className="pc-meta">
+              <div className="pc-line1">
+                <b>{it.id}</b>
+                <span className={`badge ${it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`} style={{ fontSize: 11, padding: "2px 9px" }}>
+                  {it.decision === "pass" ? "已导出" : it.decision === "block" ? "已拦截" : "待人工"}
+                </span>
+              </div>
+              <div className="pc-line2">{it.theme || "通用"} · {it.style || "常规"}</div>
+              <div className="pc-line3">{it.reason || it.stage_label}</div>
+            </div>
+          </button>
         ))}
       </div>
       {detail && (
@@ -323,83 +328,453 @@ export function SettingsPage({
   readonly,
   visionModel,
   textModel,
-  shopCount,
+  shops,
+  counts,
+  onToggleShop,
+  onGoShops,
 }: {
   readonly: boolean;
   visionModel: string;
   textModel: string;
-  shopCount: number;
+  shops: ShopCard[];
+  counts: { exported: number; blocked: number; held: number };
+  onToggleShop: (id: string) => void;
+  onGoShops: () => void;
 }) {
-  const [priceFloorEnabled, setPriceFloorEnabled] = useState(true);
-  const [seasonDays, setSeasonDays] = useState(14);
-  const [minWidth, setMinWidth] = useState(320);
+  const [savedAt, setSavedAt] = useState<string>("即时生效");
+  const [flash, setFlash] = useState(false);
+
+  // 审批规则
+  const [l1Pct, setL1Pct] = useState(20);
+  const [l2Thr, setL2Thr] = useState(75);
+  const [l3Thr, setL3Thr] = useState(90);
+  const [batchPass, setBatchPass] = useState(true);
+
+  // 合规规则标签
+  const [ruleState, setRuleState] = useState("最新");
+  const [syncTime, setSyncTime] = useState("09:42");
+  const [ipBlacklist, setIpBlacklist] = useState<string[]>(["知名动漫形象", "影视角色", "体育队徽", "品牌标志", "游戏角色"]);
+  const [whitelist, setWhitelist] = useState<string[]>(["南瓜", "雪花", "圣诞树", "气球", "花园", "彩虹"]);
+  const [bannedWords, setBannedWords] = useState<string[]>(["官方同款", "原单", "联名款", "限量复刻"]);
+  const [newBlack, setNewBlack] = useState("");
+  const [newWhite, setNewWhite] = useState("");
+  const [newBanned, setNewBanned] = useState("");
+
+  // 模型与通知
+  const [dailyGoal, setDailyGoal] = useState(120);
+  const [notifyHold, setNotifyHold] = useState(true);
+  const [notifyBlock, setNotifyBlock] = useState(true);
+  const [notifyDaily, setNotifyDaily] = useState(false);
+  const [remindTime, setRemindTime] = useState("09:00");
+
+  const markSaved = () => {
+    setSavedAt(`已生效 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`);
+    setFlash(false);
+    requestAnimationFrame(() => setFlash(true));
+  };
+
+  const addTag = (val: string, list: string[], setList: (v: string[]) => void, clear: (v: string) => void) => {
+    const t = val.trim();
+    if (!t || list.includes(t)) return;
+    setList([...list, t]);
+    clear("");
+    markSaved();
+  };
+
+  const removeTag = (val: string, list: string[], setList: (v: string[]) => void) => {
+    setList(list.filter((x) => x !== val));
+    markSaved();
+  };
+
+  const activeShopCount = shops.filter((s) => s.enabled).length;
+  const perShopGoal = shops.length > 0 ? Math.round(dailyGoal / shops.length) : 0;
 
   return (
     <div className="fade-in">
-      <h1 className="page-title">设置</h1>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 16 }}>
-        <div className="glass" style={{ padding: 22 }}>
-          <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>模型接口</h2>
-          <div className="pill-row" style={{ marginBottom: 10 }}>
-            <span className="badge b">模式：{readonly ? "安全只读" : "本地完整版"}</span>
-            <span className="badge g">视觉：{visionModel}</span>
-            <span className="badge g">文本：{textModel}</span>
+      <div className="set-head-bar">
+        <h1 className="page-title" style={{ margin: 0 }}>设置</h1>
+        <span className={`set-saved${flash ? " flash" : ""}`}>{savedAt}</span>
+      </div>
+
+      <div className="set-grid">
+        {/* 左列：店铺与平台 + 合规规则 */}
+        <div className="set-col">
+          <div className="glass set-card">
+            <div className="set-card-head">
+              <h2>店铺与平台</h2>
+              <span className="badge g">上新中 {activeShopCount}/{shops.length}</span>
+            </div>
+            <div>
+              {shops.map((s) => (
+                <div key={s.id} className="set-row">
+                  <span className="plat-tag">{s.platform}</span>
+                  <span className="smain">
+                    <b>{s.name}</b>
+                    <span className="ssub">{s.position} · 今日 <span className="num">{s.allocated}</span>/{s.daily_cap} 款</span>
+                  </span>
+                  <span className={`conn${s.enabled ? "" : " off"}`}>
+                    <i />{s.enabled ? (s.is_demo_bound ? "已绑定" : "已连接") : "已停用"}
+                  </span>
+                  <button
+                    type="button"
+                    className="switch"
+                    aria-pressed={s.enabled}
+                    aria-label={`${s.name}上新开关`}
+                    onClick={() => { onToggleShop(s.id); markSaved(); }}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="set-foot">
+              <span className="ssub">上次同步 {syncTime}</span>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  setSyncTime(new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }));
+                  markSaved();
+                }}
+              >
+                同步全部
+              </button>
+              <button type="button" className="btn primary" onClick={onGoShops}>＋ 绑定店铺</button>
+            </div>
           </div>
-          <p style={{ color: "var(--sub)", fontSize: 13.5, margin: 0, lineHeight: 1.6 }}>
-            API 密钥仅通过本地环境变量注入，不在前端页面或代码仓库中存储和回显。
-          </p>
+
+          <div className="glass set-card">
+            <div className="set-card-head">
+              <h2>合规规则</h2>
+              <span className="badge b">规则版本 v2.4</span>
+            </div>
+            <div className="set-row">
+              <span className="smain">
+                <b>规则版本</b>
+                <span className="ssub">v2.4 · 2026-12-18</span>
+              </span>
+              <span className="badge g">{ruleState}</span>
+              <button
+                type="button"
+                className="pick-chip"
+                onClick={() => { setRuleState("已校验最新"); markSaved(); }}
+              >
+                检查更新
+              </button>
+            </div>
+
+            <div className="tag-group">
+              <div className="tag-head">
+                <b>IP 黑名单</b>
+                <span className="tn">{ipBlacklist.length} 条</span>
+                <span className="badge r">命中拦截</span>
+              </div>
+              <div className="tag-list">
+                {ipBlacklist.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="rule-tag r"
+                    onClick={() => removeTag(tag, ipBlacklist, setIpBlacklist)}
+                    aria-label={`移除黑名单 ${tag}`}
+                  >
+                    {tag}<span className="x">✕</span>
+                  </button>
+                ))}
+              </div>
+              <form className="tag-add" onSubmit={(e) => { e.preventDefault(); addTag(newBlack, ipBlacklist, setIpBlacklist, setNewBlack); }}>
+                <input
+                  type="text"
+                  value={newBlack}
+                  onChange={(e) => setNewBlack(e.target.value)}
+                  placeholder="新增 IP 黑名单"
+                  aria-label="新增 IP 黑名单"
+                />
+                <button type="submit">添加</button>
+              </form>
+            </div>
+
+            <div className="tag-group">
+              <div className="tag-head">
+                <b>通用元素白名单</b>
+                <span className="tn">{whitelist.length} 条</span>
+                <span className="badge g">直接放行</span>
+              </div>
+              <div className="tag-list">
+                {whitelist.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="rule-tag g"
+                    onClick={() => removeTag(tag, whitelist, setWhitelist)}
+                    aria-label={`移除白名单 ${tag}`}
+                  >
+                    {tag}<span className="x">✕</span>
+                  </button>
+                ))}
+              </div>
+              <form className="tag-add" onSubmit={(e) => { e.preventDefault(); addTag(newWhite, whitelist, setWhitelist, setNewWhite); }}>
+                <input
+                  type="text"
+                  value={newWhite}
+                  onChange={(e) => setNewWhite(e.target.value)}
+                  placeholder="新增白名单"
+                  aria-label="新增通用元素白名单"
+                />
+                <button type="submit">添加</button>
+              </form>
+            </div>
+
+            <div className="tag-group">
+              <div className="tag-head">
+                <b>违禁词库</b>
+                <span className="tn">{bannedWords.length} 条</span>
+                <span className="badge a">标题拦截</span>
+              </div>
+              <div className="tag-list">
+                {bannedWords.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="rule-tag a"
+                    onClick={() => removeTag(tag, bannedWords, setBannedWords)}
+                    aria-label={`移除违禁词 ${tag}`}
+                  >
+                    {tag}<span className="x">✕</span>
+                  </button>
+                ))}
+              </div>
+              <form className="tag-add" onSubmit={(e) => { e.preventDefault(); addTag(newBanned, bannedWords, setBannedWords, setNewBanned); }}>
+                <input
+                  type="text"
+                  value={newBanned}
+                  onChange={(e) => setNewBanned(e.target.value)}
+                  placeholder="新增违禁词"
+                  aria-label="新增违禁词"
+                />
+                <button type="submit">添加</button>
+              </form>
+            </div>
+          </div>
         </div>
 
-        <div className="glass" style={{ padding: 22 }}>
-          <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>规则版本</h2>
-          <div className="pill-row" style={{ marginBottom: 10 }}>
-            <span className="badge b">合规判例库 v1.2</span>
-            <span className="badge g">确定性闸门 · 启用</span>
-            <span className="badge g">授权核验 · 启用</span>
-          </div>
-          <p style={{ color: "var(--sub)", fontSize: 13.5, margin: 0, lineHeight: 1.6 }}>
-            覆盖视觉侵权、品牌水印、授权范围、价格下限、尺寸单位与材质完整性检查。
-          </p>
-        </div>
+        {/* 右列：审批规则 + 模型与通知 */}
+        <div className="set-col">
+          <div className="glass set-card">
+            <div className="set-card-head">
+              <h2>审批规则</h2>
+              <span className="badge a">待审批 {counts.held} 款</span>
+            </div>
 
-        <div className="glass" style={{ padding: 22 }}>
-          <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>店铺连接</h2>
-          <div className="pill-row" style={{ marginBottom: 10 }}>
-            <span className="badge g">已连接 {shopCount} 店</span>
-            <span className="badge b">SHEIN / Temu / 亚马逊 / 速卖通</span>
-          </div>
-          <p style={{ color: "var(--sub)", fontSize: 13.5, margin: 0, lineHeight: 1.6 }}>
-            通过各平台官方 OAuth/API 授权通道接入，支持在「店铺管理」中统一启停与调整定位。
-          </p>
-        </div>
-
-        <div className="glass" style={{ padding: 22 }}>
-          <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>审批阈值</h2>
-          <div style={{ display: "grid", gap: 10 }}>
-            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13.5, fontWeight: 700 }}>
-              <span>价格下限拦截保护</span>
-              <input type="checkbox" checked={priceFloorEnabled} onChange={(e) => setPriceFloorEnabled(e.target.checked)} />
-            </label>
-            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13.5, fontWeight: 700 }}>
-              <span>节日窗口预警天数</span>
+            <div className="set-slider">
+              <div className="sline">
+                <b>L1 抽检比例</b>
+                <span className="badge g">低风险</span>
+                <span className="set-val">{l1Pct}<small>%</small></span>
+              </div>
               <input
-                type="number"
-                className="text-input rect-input"
-                style={{ width: 96, padding: "6px 10px" }}
-                value={seasonDays}
-                onChange={(e) => setSeasonDays(Number(e.target.value) || 14)}
+                className="set-range"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={l1Pct}
+                onChange={(e) => { setL1Pct(Number(e.target.value)); markSaved(); }}
+                aria-label="L1 抽检比例"
               />
-            </label>
-            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13.5, fontWeight: 700 }}>
-              <span>低分辨率提示阈值 (px)</span>
+              <span className="ssub">每 50 款抽检 <span className="num">{Math.round((50 * l1Pct) / 100)}</span> 款</span>
+            </div>
+
+            <div className="set-slider">
+              <div className="sline">
+                <b>L2 审批阈值</b>
+                <span className="badge a">中风险</span>
+                <span className="set-val">≥{l2Thr}<small>%</small></span>
+              </div>
               <input
-                type="number"
-                className="text-input rect-input"
-                style={{ width: 96, padding: "6px 10px" }}
-                value={minWidth}
-                onChange={(e) => setMinWidth(Number(e.target.value) || 320)}
+                className="set-range"
+                type="range"
+                min={50}
+                max={95}
+                step={1}
+                value={l2Thr}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setL2Thr(v);
+                  if (v >= l3Thr) setL3Thr(Math.min(99, v + 1));
+                  markSaved();
+                }}
+                aria-label="L2 审批阈值"
               />
-            </label>
+              <span className="ssub">相似度 ≥<span className="num">{l2Thr}%</span> 转人工审批</span>
+            </div>
+
+            <div className="set-slider">
+              <div className="sline">
+                <b>L3 拦截阈值</b>
+                <span className="badge r">高风险</span>
+                <span className="set-val">≥{l3Thr}<small>%</small></span>
+              </div>
+              <input
+                className="set-range"
+                type="range"
+                min={70}
+                max={99}
+                step={1}
+                value={l3Thr}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setL3Thr(v);
+                  if (v <= l2Thr) setL2Thr(Math.max(50, v - 1));
+                  markSaved();
+                }}
+                aria-label="L3 拦截阈值"
+              />
+              <span className="ssub">相似度 ≥<span className="num">{l3Thr}%</span> 直接拦截</span>
+            </div>
+
+            <div className="set-row">
+              <span className="smain">
+                <b>批量通过</b>
+                <span className="ssub">自动跳过 L3 高风险</span>
+              </span>
+              <span className={`badge ${batchPass ? "b" : "n"}`}>{batchPass ? "已开启" : "已关闭"}</span>
+              <button
+                type="button"
+                className="switch"
+                aria-pressed={batchPass}
+                aria-label="批量通过开关"
+                onClick={() => { setBatchPass((v) => !v); markSaved(); }}
+              />
+            </div>
+
+            <div className="set-row">
+              <span className="smain">
+                <b>高风险强制人工</b>
+                <span className="ssub">L3 逐款复核</span>
+              </span>
+              <span className="badge r">已锁定</span>
+              <button
+                type="button"
+                className="switch locked"
+                aria-pressed="true"
+                disabled
+                aria-label="高风险强制人工，已锁定"
+              />
+            </div>
+
+            <div className="set-strip">
+              <span className="badge g">L1 抽检 {l1Pct}%</span>
+              <span className="badge a">L2 ≥{l2Thr}% 转人工</span>
+              <span className="badge r">L3 ≥{l3Thr}% 拦截</span>
+            </div>
+          </div>
+
+          <div className="glass set-card">
+            <div className="set-card-head">
+              <h2>模型与通知</h2>
+              <span className="badge g">{readonly ? "接口正常" : "本地直连"}</span>
+            </div>
+
+            <div className="set-row">
+              <span className="model-dot" aria-hidden="true" />
+              <span className="smain">
+                <b>视觉合规模型</b>
+                <span className="ssub">{visionModel} · 平均响应 <span className="num">1.2s</span></span>
+              </span>
+              <span className="badge g">正常</span>
+            </div>
+            <div className="set-row">
+              <span className="model-dot" aria-hidden="true" />
+              <span className="smain">
+                <b>文案生成模型</b>
+                <span className="ssub">{textModel} · 平均响应 <span className="num">0.8s</span></span>
+              </span>
+              <span className="badge g">正常</span>
+            </div>
+            <div className="set-row">
+              <span className="model-dot" aria-hidden="true" />
+              <span className="smain">
+                <b>选品推荐模型</b>
+                <span className="ssub">平均响应 <span className="num">1.6s</span></span>
+              </span>
+              <span className="badge g">正常</span>
+            </div>
+
+            <div className="set-slider">
+              <div className="sline">
+                <b>每日上新目标</b>
+                <span className="set-val">{dailyGoal}<small> 款/天</small></span>
+              </div>
+              <input
+                className="set-range"
+                type="range"
+                min={20}
+                max={240}
+                step={10}
+                value={dailyGoal}
+                onChange={(e) => { setDailyGoal(Number(e.target.value)); markSaved(); }}
+                aria-label="每日上新目标"
+              />
+              <span className="ssub">每店 <span className="num">{perShopGoal}</span> 款 · {shops.length} 店</span>
+            </div>
+
+            <div className="set-row">
+              <span className="smain">
+                <b>待审批提醒</b>
+                <span className="ssub">待审批 <span className="num">{counts.held}</span> 款</span>
+              </span>
+              <span className={`badge ${notifyHold ? "b" : "n"}`}>{notifyHold ? "已开启" : "已关闭"}</span>
+              <button
+                type="button"
+                className="switch"
+                aria-pressed={notifyHold}
+                aria-label="待审批提醒开关"
+                onClick={() => { setNotifyHold((v) => !v); markSaved(); }}
+              />
+            </div>
+
+            <div className="set-row">
+              <span className="smain">
+                <b>拦截汇总提醒</b>
+                <span className="ssub">已拦截 <span className="num">{counts.blocked}</span> 款</span>
+              </span>
+              <span className={`badge ${notifyBlock ? "b" : "n"}`}>{notifyBlock ? "已开启" : "已关闭"}</span>
+              <button
+                type="button"
+                className="switch"
+                aria-pressed={notifyBlock}
+                aria-label="拦截汇总提醒开关"
+                onClick={() => { setNotifyBlock((v) => !v); markSaved(); }}
+              />
+            </div>
+
+            <div className="set-row">
+              <span className="smain">
+                <b>每日成果推送</b>
+                <span className="ssub">已上架 <span className="num">{counts.exported}</span> 款</span>
+              </span>
+              <span className={`badge ${notifyDaily ? "b" : "n"}`}>{notifyDaily ? "已开启" : "已关闭"}</span>
+              <button
+                type="button"
+                className="switch"
+                aria-pressed={notifyDaily}
+                aria-label="每日成果推送开关"
+                onClick={() => { setNotifyDaily((v) => !v); markSaved(); }}
+              />
+            </div>
+
+            <div className="set-row">
+              <span className="smain"><b>提醒时间</b></span>
+              <select
+                className="set-select"
+                value={remindTime}
+                onChange={(e) => { setRemindTime(e.target.value); markSaved(); }}
+                aria-label="提醒时间"
+              >
+                {["08:00", "09:00", "12:00", "18:00", "21:00"].map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       </div>

@@ -197,7 +197,26 @@ export function App() {
             readonly={data.readonly}
             visionModel={data.vision_model}
             textModel={data.text_model}
-            shopCount={shops.length}
+            shops={shops}
+            counts={counts}
+            onToggleShop={(id) =>
+              setShops((prev) =>
+                prev.map((s) =>
+                  s.id === id
+                    ? {
+                        ...s,
+                        enabled: !s.enabled,
+                        status_label: !s.enabled ? (s.is_demo_bound ? "已绑定" : "已连接") : "已停用",
+                        events: [
+                          { time: new Date().toLocaleTimeString("zh-CN", { hour12: false }), tone: !s.enabled ? "green" : "yellow", title: !s.enabled ? "状态切换：已启用" : "状态切换：已停用", detail: "设置页同步" },
+                          ...s.events,
+                        ],
+                      }
+                    : s
+                )
+              )
+            }
+            onGoShops={() => setActive("shops")}
           />
         )}
       </main>
