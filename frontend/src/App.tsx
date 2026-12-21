@@ -53,7 +53,7 @@ export function App() {
     const added: ProductItem[] = intakeTasks.map((t) => {
       const rec = approvals[t.id];
       const baseDecision: "hold" | "pass" | "block" =
-        t.stage === "已导出" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
+        t.stage === "已导出" || t.stage === "已上架" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
       const decision: "hold" | "pass" | "block" = rec
         ? rec.result === "通过"
           ? "pass"
@@ -119,6 +119,20 @@ export function App() {
       };
     });
   }, [shops, publishEntries]);
+
+  // 实时联动：已分配商品列表同步包含所有会话内「已上架」回执，确保「店铺进度 / 已分配条数 / 时间线」三处严格一致
+  const liveAssignments = useMemo(() => {
+    const base = data?.shops.assignments ?? [];
+    const publishedList = Object.values(publishEntries).filter((e) => e.status === "published");
+    if (publishedList.length === 0) return base;
+    const added = publishedList.map((e) => ({
+      店铺: e.store,
+      商品编号: e.productId,
+      标题: e.title,
+      "价格（分）": e.priceYuan * 100,
+    }));
+    return [...added, ...base];
+  }, [data, publishEntries]);
 
   const onApprove = (id: string, result: "通过" | "驳回") => {
     const target = items.find((p) => p.id === id);
@@ -273,7 +287,7 @@ export function App() {
               ]);
               setFocusedShop(sid);
             }}
-            assignments={data.shops.assignments}
+            assignments={liveAssignments}
           />
         )}
         {active === "library" && (

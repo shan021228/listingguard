@@ -111,10 +111,10 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         statusText = "待人工";
         statusCls = "a";
         stuck = it.stage === "material_missing" || it.stage === "size_unit" || it.stage === "season_window";
-      } else if (pubCnt > 0) {
+      } else if (pubCnt > 0 || intake?.stage === "已上架") {
         // 已人工确认上架 → 迁出「待上架」列进入「已上架」
         col = "已上架";
-        statusText = `已上架 ${pubCnt}/6 店`;
+        statusText = pubCnt > 0 ? `已上架 ${pubCnt}/6 店` : "已上架";
         statusCls = "g";
       } else if (ingCnt > 0) {
         col = "待上架";
@@ -439,6 +439,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
                       <label className="field-lbl">最终状态</label>
                       <select className="text-input rect-input" value={editStage} onChange={(e) => setEditStage(e.target.value as IntakeTask["stage"])}>
                         <option value="已导出">待上架（已通过）</option>
+                        <option value="已上架">已上架</option>
                         <option value="人工审批">退回人工审批</option>
                         <option value="已拦截">已拦截（下架）</option>
                       </select>

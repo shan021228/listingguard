@@ -63,7 +63,7 @@ export interface IntakeTask {
   title: string;
   theme: string;
   stores: string[];
-  stage: "合规预检" | "类目属性" | "定价" | "人工审批" | "已导出" | "已拦截";
+  stage: "合规预检" | "类目属性" | "定价" | "人工审批" | "已导出" | "已上架" | "已拦截";
   human_node: string;
   risk: "low" | "medium";
   note: string;
