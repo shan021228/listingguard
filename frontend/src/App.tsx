@@ -1,0 +1,203 @@
+import { useEffect, useMemo, useState } from "react";
+import { Sidebar } from "./components/Sidebar";
+import { WorkbenchPage } from "./pages/WorkbenchPage";
+import { ShopsPage } from "./pages/ShopsPage";
+import {
+  ApprovalPage,
+  CompliancePage,
+  EvaluationPage,
+  HistoryPage,
+  LibraryPage,
+  MonitorPage,
+  SettingsPage,
+  TasksPage,
+} from "./pages/OtherModules";
+import type { BootstrapData, DemoApprovalRecord, IntakeTask, ModuleId, ShopCard } from "./types";
+
+const STAGE_ORDER: IntakeTask["stage"][] = ["合规预检", "类目属性", "定价", "人工审批", "已导出"];
+
+export function App() {
+  const [data, setData] = useState<BootstrapData | null>(null);
+  const [active, setActive] = useState<ModuleId>("workbench");
+  const [libFilter, setLibFilter] = useState<"all" | "pass" | "block" | "hold">("all");
+  const [approvals, setApprovals] = useState<Record<string, DemoApprovalRecord>>({});
+  const [intakeTasks, setIntakeTasks] = useState<IntakeTask[]>([]);
+  const [shops, setShops] = useState<ShopCard[]>([]);
+  const [focusedShop, setFocusedShop] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/snapshot.json")
+      .then((r) => r.json())
+      .then((d: BootstrapData) => {
+        setData(d);
+        setShops(d.shops.cards);
+        setFocusedShop(d.shops.cards[0]?.id ?? null);
+      });
+  }, []);
+
+  const items = useMemo(() => {
+    if (!data) return [];
+    return data.products.map((p) => {
+      const rec = approvals[p.id];
+      if (rec && p.decision === "hold") {
+        return {
+          ...p,
+          decision: rec.result === "通过" ? ("pass" as const) : ("block" as const),
+          stage_label: rec.result === "通过" ? "已导出" : p.stage_label,
+        };
+      }
+      return p;
+    });
+  }, [data, approvals]);
+
+  const counts = useMemo(
+    () => ({
+      exported: items.filter((i) => i.decision === "pass").length,
+      blocked: items.filter((i) => i.decision === "block").length,
+      held: items.filter((i) => i.decision === "hold").length,
+    }),
+    [items]
+  );
+
+  const onApprove = (id: string, result: "通过" | "驳回") => {
+    const orig = data?.products.find((p) => p.id === id);
+    if (!orig || orig.decision !== "hold") return; // 合规红线：高风险拦截款不可放行
+    setApprovals((prev) => ({
+      ...prev,
+      [id]: { product_id: id, result, approver: "运营审批人", reason: "", decided_at: new Date().toLocaleTimeString("zh-CN", { hour12: false }) },
+    }));
+  };
+
+  if (!data) {
+    return <div style={{ padding: 48, fontWeight: 700, color: "var(--sub)" }}>加载中…</div>;
+  }
+
+  const approvalRecords = Object.values(approvals).reverse();
+
+  return (
+    <div className="app-shell">
+      <div className="orb o1" />
+      <div className="orb o2" />
+      <div className="orb o3" />
+      <Sidebar
+        active={active}
+        onSelect={setActive}
+        productCount={items.length}
+        heldCount={counts.held}
+        blockedCount={counts.blocked}
+        shopCount={shops.length}
+      />
+      <main className="main">
+        {active === "workbench" && (
+          <WorkbenchPage
+            items={items}
+            shops={shops}
+            counts={counts}
+            hasDecisions={approvalRecords.length > 0}
+            onApprove={onApprove}
+            onResetApprovals={() => setApprovals({})}
+            onCreateTasks={(ts) => setIntakeTasks((prev) => [...ts, ...prev])}
+            onOpenShop={(sid) => {
+              setFocusedShop(sid);
+              setActive("shops");
+            }}
+            onJumpFilter={(f) => {
+              setLibFilter(f);
+              setActive("library");
+            }}
+            onNavigate={setActive}
+          />
+        )}
+        {active === "shops" && (
+          <ShopsPage
+            shops={shops}
+            focusedId={focusedShop}
+            onFocus={setFocusedShop}
+            onToggle={(id) =>
+              setShops((prev) =>
+                prev.map((s) =>
+                  s.id === id
+                    ? {
+                        ...s,
+                        enabled: !s.enabled,
+                        status_label: !s.enabled ? (s.is_demo_bound ? "已绑定" : "已连接") : "已停用",
+                        events: [
+                          { time: new Date().toLocaleTimeString("zh-CN", { hour12: false }), tone: !s.enabled ? "green" : "yellow", title: !s.enabled ? "状态切换：已启用" : "状态切换：已停用", detail: "会话内操作" },
+                          ...s.events,
+                        ],
+                      }
+                    : s
+                )
+              )
+            }
+            onBatchEnable={(ids, enabled) =>
+              setShops((prev) =>
+                prev.map((s) =>
+                  ids.includes(s.id)
+                    ? { ...s, enabled, status_label: enabled ? (s.is_demo_bound ? "已绑定" : "已连接") : "已停用" }
+                    : s
+                )
+              )
+            }
+            onBatchPosition={(ids, pos) =>
+              setShops((prev) => prev.map((s) => (ids.includes(s.id) ? { ...s, position: pos } : s)))
+            }
+            onUpdatePosition={(id, pos) =>
+              setShops((prev) => prev.map((s) => (s.id === id ? { ...s, position: pos } : s)))
+            }
+            onBindShop={(draft) => {
+              const sid = `店${shops.length + 1}`;
+              setShops((prev) => [
+                ...prev,
+                {
+                  id: sid,
+                  name: draft.name || `${sid}（${draft.platform}）`,
+                  platform: draft.platform,
+                  position: draft.position || "综合主题店",
+                  enabled: true,
+                  connection_status: "已连接",
+                  is_demo_bound: true,
+                  daily_cap: draft.daily_cap,
+                  allocated: 0,
+                  progress_pct: 0,
+                  blocked_est: 0,
+                  held_est: 0,
+                  spark_exposure: [30, 38, 42, 48, 52, 60],
+                  spark_conv: [24, 30, 34, 36, 40, 46],
+                  spark_compliance: [90, 92, 94, 96, 98, 100],
+                  status_label: "已绑定",
+                  events: [{ time: new Date().toLocaleTimeString("zh-CN", { hour12: false }), tone: "purple", title: `完成 ${draft.platform} 店铺绑定`, detail: "四步向导已确认" }],
+                },
+              ]);
+              setFocusedShop(sid);
+            }}
+            assignments={data.shops.assignments}
+          />
+        )}
+        {active === "library" && <LibraryPage items={items} initialFilter={libFilter} />}
+        {active === "tasks" && (
+          <TasksPage
+            dbTasks={data.tasks}
+            intakeTasks={intakeTasks}
+            onAdvance={(id) =>
+              setIntakeTasks((prev) =>
+                prev.map((t) => {
+                  const idx = STAGE_ORDER.indexOf(t.stage);
+                  return t.id === id && idx < STAGE_ORDER.length - 1 ? { ...t, stage: STAGE_ORDER[idx + 1] } : t;
+                })
+              )
+            }
+          />
+        )}
+        {active === "approval" && (
+          <ApprovalPage items={items} counts={counts} records={approvalRecords} onApprove={onApprove} onReset={() => setApprovals({})} />
+        )}
+        {active === "compliance" && <CompliancePage data={data.compliance} />}
+        {active === "monitor" && <MonitorPage data={data.monitor} />}
+        {active === "evaluation" && <EvaluationPage data={data} />}
+        {active === "history" && <HistoryPage data={data.history} />}
+        {active === "settings" && <SettingsPage readonly={data.readonly} />}
+      </main>
+    </div>
+  );
+}

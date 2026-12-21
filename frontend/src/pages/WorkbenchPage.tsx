@@ -1,0 +1,441 @@
+import { useState } from "react";
+import { CountUp } from "../components/CountUp";
+import { Donut } from "../components/Donut";
+import { ALL_STORES, extractAndSearch, type CandidateItem } from "../data/intake";
+import type { IntakeTask, ModuleId, ProductItem, ShopCard } from "../types";
+
+interface ChatMsg {
+  role: "user" | "assistant";
+  text: string;
+  fields?: Array<[string, string]>;
+  candidates?: CandidateItem[];
+}
+
+interface Props {
+  items: ProductItem[];
+  shops: ShopCard[];
+  counts: { exported: number; blocked: number; held: number };
+  hasDecisions: boolean;
+  onApprove: (id: string, result: "通过" | "驳回") => void;
+  onResetApprovals: () => void;
+  onCreateTasks: (tasks: IntakeTask[]) => void;
+  onOpenShop: (shopId: string) => void;
+  onJumpFilter: (filter: "pass" | "block" | "hold") => void;
+  onNavigate: (mod: ModuleId) => void;
+}
+
+export function WorkbenchPage({
+  items,
+  shops,
+  counts,
+  hasDecisions,
+  onApprove,
+  onResetApprovals,
+  onCreateTasks,
+  onOpenShop,
+  onJumpFilter,
+}: Props) {
+  const [entryMode, setEntryMode] = useState<"find" | "upload">("find");
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [chatCtx, setChatCtx] = useState<{ theme: string | null; priceMax: number | null; excludeIds: string[]; lastCandidates: CandidateItem[] }>({
+    theme: null, priceMax: null, excludeIds: [], lastCandidates: [],
+  });
+  const [targetStores, setTargetStores] = useState<string[]>([...ALL_STORES]);
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
+  const [upTitle, setUpTitle] = useState("");
+  const [upMaterial, setUpMaterial] = useState("涤纶");
+  const [upSize, setUpSize] = useState("150×200 cm");
+  const [upPreview, setUpPreview] = useState<string | null>(null);
+  const [upTip, setUpTip] = useState<string | null>(null);
+
+  const total = items.length;
+  const doneCount = counts.exported + counts.blocked;
+  const progPct = total ? (100 * doneCount) / total : 0;
+  const heldItems = items.filter((i) => i.decision === "hold");
+  const allocatedTotal = shops.reduce((acc, s) => acc + s.allocated, 0);
+
+  const toggleStore = (sid: string) => {
+    setTargetStores((prev) =>
+      prev.includes(sid) ? (prev.length > 1 ? prev.filter((x) => x !== sid) : prev) : [...prev, sid]
+    );
+  };
+
+  const sendQuery = (q: string) => {
+    const clean = q.trim();
+    if (!clean) return;
+    const res = extractAndSearch(clean, chatCtx);
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", text: clean },
+      { role: "assistant", text: res.text, fields: res.fields, candidates: res.candidates },
+    ]);
+    setChatCtx({
+      theme: res.theme,
+      priceMax: res.priceMax,
+      excludeIds: res.excludeIds,
+      lastCandidates: res.candidates,
+    });
+    setPickedIds([]);
+    setInput("");
+  };
+
+  const confirmCandidates = (cands: CandidateItem[]) => {
+    if (!cands.length) return;
+    const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    const newTasks: IntakeTask[] = cands.map((c, idx) => ({
+      id: `NEW-${Date.now().toString().slice(-3)}${idx}`,
+      source: "对话找品",
+      title: c.title,
+      theme: c.theme,
+      stores: [...targetStores],
+      stage: "合规预检",
+      human_node: "选品确认",
+      risk: "low",
+      note: c.match_reason || "主题匹配通过",
+      created_at: now,
+    }));
+    onCreateTasks(newTasks);
+    const label = targetStores.length === 6 ? "全部6店" : targetStores.join("、");
+    setMessages((prev) => [
+      ...prev,
+      { role: "assistant", text: `已确认入选「${cands.map((c) => c.title).join("、")}」→ 上架至 ${label}，已进入合规 → 类目 → 定价 → 审批 → 导出流水线。` },
+    ]);
+    setPickedIds([]);
+  };
+
+  const submitUpload = () => {
+    const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    const missing = [!upTitle.trim() && "标题缺失", !upMaterial.trim() && "材质缺失", !upSize.trim() && "尺寸缺失"].filter(Boolean);
+    onCreateTasks([
+      {
+        id: `NEW-${Date.now().toString().slice(-4)}`,
+        source: "上传设计",
+        title: upTitle.trim() || "未命名设计",
+        theme: "日常",
+        stores: [...targetStores],
+        stage: "合规预检",
+        human_node: "选品确认",
+        risk: missing.length ? "medium" : "low",
+        note: missing.length ? `待补充：${missing.join("、")}` : "规则校验通过",
+        created_at: now,
+      },
+    ]);
+    setUpTip(`已入列至 ${targetStores.length === 6 ? "全部6店" : targetStores.join("、")}`);
+    setUpTitle("");
+  };
+
+  return (
+    <div className="fade-in">
+      <h1 className="hero-title">
+        说需求，<span className="hero-grad">自动选品上架</span>。
+      </h1>
+      <div className="pill-row">
+        <span className="badge b">{shops.length} 个店铺</span>
+        <span className="badge g">选品 → 合规 → 类目 → 定价 → 审批 → 导出</span>
+      </div>
+
+      {/* Enlarged conversational intake */}
+      <div className="glass entry-card">
+        <div className="entry-head">
+          <h2>
+            上新入口 <span style={{ fontWeight: 300, color: "var(--sub)" }}>/ 新任务</span>
+          </h2>
+          <div className="seg-toggle">
+            <button className={entryMode === "find" ? "active" : ""} onClick={() => setEntryMode("find")}>对话找品</button>
+            <button className={entryMode === "upload" ? "active" : ""} onClick={() => setEntryMode("upload")}>上传设计</button>
+          </div>
+          {messages.length > 0 && entryMode === "find" && (
+            <button className="btn ghost" onClick={() => { setMessages([]); setChatCtx({ theme: null, priceMax: null, excludeIds: [], lastCandidates: [] }); }}>
+              清空重来
+            </button>
+          )}
+        </div>
+
+        {entryMode === "find" ? (
+          <>
+            {messages.length > 0 && (
+              <div className="chat-log">
+                {messages.map((m, i) => (
+                  <div key={i} className={`msg ${m.role}`}>
+                    {m.role === "assistant" && <div className="msg-avatar">AI</div>}
+                    <div className="msg-bubble">
+                      <div>{m.text}</div>
+                      {m.fields && m.fields.length > 0 && (
+                        <div className="pill-row" style={{ marginTop: 8 }}>
+                          <span className="badge n">结构化提取</span>
+                          {m.fields.map(([k, v]) => (
+                            <span key={k} className="badge b">{k}：{v}</span>
+                          ))}
+                        </div>
+                      )}
+                      {m.candidates && m.candidates.length > 0 && (
+                        <>
+                          <div className="pill-row" style={{ marginTop: 10 }}>
+                            <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--sub)" }}>上架店铺：</span>
+                            {ALL_STORES.map((sid) => (
+                              <button
+                                key={sid}
+                                className={`pick-chip${targetStores.includes(sid) ? " active" : ""}`}
+                                onClick={() => toggleStore(sid)}
+                              >
+                                {sid}
+                              </button>
+                            ))}
+                            <button className="pick-chip" onClick={() => setTargetStores([...ALL_STORES])}>全部6店</button>
+                          </div>
+                          <div className="cand-grid">
+                            {m.candidates.map((c) => {
+                              const picked = pickedIds.includes(c.id);
+                              return (
+                                <div key={c.id} className={`cand-card${picked ? " picked" : ""}`}>
+                                  <img src={`/demo_images/${c.image_file}`} alt={c.title} />
+                                  <div style={{ fontWeight: 800, marginTop: 8, fontSize: 14 }}>
+                                    {c.title} <span style={{ fontFamily: "var(--num)", color: "var(--blue)" }}>¥{c.price_yuan}</span>
+                                  </div>
+                                  <div style={{ fontSize: 12, color: "var(--sub)", margin: "4px 0 8px" }}>{c.match_reason}</div>
+                                  <div className="pill-row">
+                                    <button className="btn primary" style={{ flex: 1, padding: "7px 12px" }} onClick={() => confirmCandidates([c])}>
+                                      是这个
+                                    </button>
+                                    <button
+                                      className="btn ghost"
+                                      style={{ padding: "7px 12px" }}
+                                      onClick={() => setPickedIds((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}
+                                    >
+                                      {picked ? "已勾" : "勾选"}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {pickedIds.length > 0 && (
+                            <div style={{ marginTop: 10 }}>
+                              <button
+                                className="btn primary"
+                                onClick={() => confirmCandidates(m.candidates!.filter((c) => pickedIds.includes(c.id)))}
+                              >
+                                确认入选所选（{pickedIds.length}）
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pill-row" style={{ marginBottom: 10 }}>
+              {[
+                ["新年 · 30元以内", "适合新年的背景布，30元以内"],
+                ["圣诞节 · 30元以内 · 雪景", "圣诞节背景布，30元以内，要雪景"],
+                ["万圣节 · 30元以内", "万圣节背景布，30元以内"],
+              ].map(([lbl, q]) => (
+                <button key={lbl} className="pick-chip" onClick={() => sendQuery(q)}>{lbl}</button>
+              ))}
+            </div>
+            <form
+              className="chat-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendQuery(input);
+              }}
+            >
+              <input
+                className="text-input"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="描述你想上新的背景布，如：过年拍照用的红色背景，30元以内"
+              />
+              <button type="submit" className="btn primary" style={{ padding: "12px 28px" }}>发送</button>
+            </form>
+          </>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr", gap: 16 }}>
+            <label
+              style={{
+                border: "1.5px dashed rgba(91,91,214,.45)",
+                borderRadius: 18,
+                minHeight: 150,
+                display: "grid",
+                placeItems: "center",
+                background: "rgba(255,255,255,.6)",
+                cursor: "pointer",
+                overflow: "hidden",
+              }}
+            >
+              {upPreview ? (
+                <img src={upPreview} alt="preview" style={{ width: "100%", height: 180, objectFit: "contain" }} />
+              ) : (
+                <span style={{ color: "var(--sub)", fontWeight: 700 }}>点击上传设计图（PNG / JPG）</span>
+              )}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) setUpPreview(URL.createObjectURL(f));
+                }}
+              />
+            </label>
+            <div style={{ display: "grid", gap: 10 }}>
+              <input className="text-input rect-input" value={upTitle} onChange={(e) => setUpTitle(e.target.value)} placeholder="商品标题，如：雪夜松林背景布" />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <input className="text-input rect-input" value={upMaterial} onChange={(e) => setUpMaterial(e.target.value)} placeholder="材质" />
+                <input className="text-input rect-input" value={upSize} onChange={(e) => setUpSize(e.target.value)} placeholder="尺寸，如 150×200 cm" />
+              </div>
+              <div className="pill-row">
+                {ALL_STORES.map((sid) => (
+                  <button key={sid} className={`pick-chip${targetStores.includes(sid) ? " active" : ""}`} onClick={() => toggleStore(sid)}>{sid}</button>
+                ))}
+                <button className="pick-chip" onClick={() => setTargetStores([...ALL_STORES])}>全部6店</button>
+              </div>
+              <div className="pill-row">
+                <button className="btn primary" onClick={submitUpload}>提交上新</button>
+                {upTip && <span className="badge g">{upTip}</span>}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 6 stores horizontal row */}
+      <div className="pill-row" style={{ margin: "24px 0 12px" }}>
+        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
+          店铺 <span style={{ fontWeight: 300, color: "var(--sub)" }}>/ {shops.length} 店</span>
+        </h2>
+        <span className="badge b">已分配 {allocatedTotal} / {shops.length * 20} 款</span>
+      </div>
+      <div className="stores-row">
+        {shops.slice(0, 6).map((s) => (
+          <button key={s.id} className="store-mini" onClick={() => onOpenShop(s.id)}>
+            <div style={{ fontWeight: 800, fontSize: 15 }}>{s.name}</div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, gap: 4 }}>
+              <span style={{ fontSize: 11.5, color: "var(--sub)", fontWeight: 700 }}>{s.position}</span>
+              <span className={`badge ${s.enabled ? "g" : "n"}`} style={{ fontSize: 10.5, padding: "2px 7px" }}>
+                {s.status_label}
+              </span>
+            </div>
+            <div className="snum">
+              <CountUp value={s.allocated} />
+              <small> /{s.daily_cap}</small>
+            </div>
+            <div className="bar-track">
+              <i style={{ width: `${s.progress_pct}%` }} />
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {/* 6-step horizontal pipeline */}
+      <div className="glass pipe-card">
+        <div className="pill-row" style={{ justifyContent: "space-between" }}>
+          <div className="pill-row">
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>上新流水线</h2>
+            <span className="badge b">● 运行中</span>
+          </div>
+          <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--sub)" }}>
+            处置进度 <b style={{ color: "var(--blue)", fontFamily: "var(--num)", fontSize: 16 }}>{doneCount}/{total}</b>
+          </span>
+        </div>
+        <div className="pipe-bar">
+          <i style={{ width: `${progPct}%` }} />
+        </div>
+        <div className="pipe-steps">
+          {[
+            { cls: "done", icon: "✓", title: "选品", sub: `${total} 款`, tone: "" },
+            { cls: "done", icon: "✓", title: "合规", sub: `拦截 ${counts.blocked}`, tone: "var(--red)" },
+            { cls: "done", icon: "✓", title: "类目", sub: `${total - counts.blocked} 款`, tone: "" },
+            { cls: "done", icon: "✓", title: "定价", sub: `${total - counts.blocked} 款`, tone: "" },
+            { cls: counts.held ? "now" : "done", icon: counts.held ? "5" : "✓", title: "审批", sub: `待人工 ${counts.held}`, tone: "var(--amber)" },
+            { cls: "part", icon: "6", title: "导出", sub: `已上架 ${counts.exported}`, tone: "var(--green)" },
+          ].map((st) => (
+            <div key={st.title}>
+              <div className={`pipe-node ${st.cls}`}>{st.icon}</div>
+              <div style={{ fontWeight: 800, fontSize: 14, marginTop: 8 }}>{st.title}</div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: st.tone || "var(--sub)", marginTop: 2 }}>{st.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Lower grid: Todo + Today results */}
+      <div className="home-grid">
+        <div className="glass" style={{ padding: 22 }}>
+          <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 14 }}>
+            <div className="pill-row">
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>待人工待办</h2>
+              <span className="badge a">{counts.held} 款待审批</span>
+            </div>
+            {hasDecisions && (
+              <button className="btn ghost" style={{ padding: "6px 14px", fontSize: 12.5 }} onClick={onResetApprovals}>
+                重置恢复 18/24/8
+              </button>
+            )}
+          </div>
+          <div style={{ display: "grid", gap: 8 }}>
+            {heldItems.length === 0 ? (
+              <span className="badge g">当前待人工已全部处理</span>
+            ) : (
+              heldItems.map((it) => (
+                <div key={it.id} className="todo-row">
+                  <img src={`/demo_images/${it.image_file}`} alt={it.id} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 14 }}>
+                      {it.id} · {it.stage_label} · {it.theme}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "var(--sub)", marginTop: 2 }}>{it.reason}</div>
+                  </div>
+                  <button className="btn primary" style={{ padding: "7px 14px" }} onClick={() => onApprove(it.id, "通过")}>放行</button>
+                  <button className="btn ghost" style={{ padding: "7px 14px" }} onClick={() => onApprove(it.id, "驳回")}>拦截</button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="glass" style={{ padding: 22 }}>
+          <h2 style={{ margin: "0 0 14px", fontSize: 18, fontWeight: 800 }}>今日成果</h2>
+          <div className="today-metrics">
+            <div className="today-tile">
+              <div className="tv" style={{ color: "var(--green)" }}><CountUp value={counts.exported} /></div>
+              <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>已上架</div>
+            </div>
+            <div className="today-tile">
+              <div className="tv" style={{ color: "var(--red)" }}><CountUp value={counts.blocked} /></div>
+              <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>拦截侵权</div>
+            </div>
+            <div className="today-tile">
+              <div className="tv" style={{ color: "var(--amber)" }}><CountUp value={counts.held} /></div>
+              <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>待人工</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginTop: 18, paddingTop: 18, borderTop: "1px solid var(--line-soft)" }}>
+            <Donut blocked={counts.blocked} exported={counts.exported} held={counts.held} />
+            <div style={{ flex: 1, minWidth: 160, display: "grid", gap: 4 }}>
+              {[
+                { key: "block" as const, label: "已拦截", val: counts.blocked, color: "#e03a2f" },
+                { key: "pass" as const, label: "已上架", val: counts.exported, color: "#1d9e57" },
+                { key: "hold" as const, label: "待人工", val: counts.held, color: "#e8a33d" },
+              ].map((row) => (
+                <button key={row.key} className="legend-btn" onClick={() => onJumpFilter(row.key)}>
+                  <i style={{ width: 10, height: 10, borderRadius: 3, background: row.color, display: "inline-block" }} />
+                  <span>{row.label}</span>
+                  <b style={{ marginLeft: "auto", fontFamily: "var(--num)" }}>{row.val}</b>
+                  <span style={{ color: "var(--faint)", width: 38, textAlign: "right", fontFamily: "var(--num)" }}>
+                    {total ? Math.round((100 * row.val) / total) : 0}%
+                  </span>
+                  <span style={{ color: "var(--faint)" }}>→</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
