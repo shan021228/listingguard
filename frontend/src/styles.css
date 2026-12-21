@@ -555,6 +555,11 @@ input[type="range"].set-range::-webkit-slider-thumb {
 }
 .tc-card-3:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
 .tc-card-3.stuck { border-color: rgba(224, 58, 47, 0.72); box-shadow: 0 0 0 2px rgba(224, 58, 47, 0.12); }
+.tc-card-3.new-hl {
+  border-color: rgba(91, 91, 214, 0.9);
+  background: linear-gradient(145deg, #fff, rgba(238, 234, 255, 0.95));
+  box-shadow: 0 0 0 3px rgba(91, 91, 214, 0.24), 0 12px 26px rgba(91, 91, 214, 0.2);
+}
 .tc-card-3-top { display: flex; gap: 12px; align-items: center; }
 .tc-card-3-top img {
   width: 90px; height: 64px; flex: 0 0 90px; object-fit: contain;

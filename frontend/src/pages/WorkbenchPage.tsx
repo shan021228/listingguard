@@ -154,12 +154,32 @@ export function WorkbenchPage({
     });
   };
 
-  const confirmCandidates = (cands: CandidateItem[]) => {
+  const confirmSingle = (c: CandidateItem) => {
+    const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    const newTask: IntakeTask = {
+      id: `NEW-${Date.now().toString().slice(-4)}`,
+      source: c.is_live ? "SHEIN联网" : "对话找品",
+      title: c.title,
+      theme: c.theme,
+      stores: [...targetStores],
+      stage: "合规预检",
+      human_node: "选品确认",
+      risk: "low",
+      note: c.match_reason || "主题匹配通过",
+      created_at: now,
+    };
+    // 「是这个」与「勾选」状态互不干扰：不清空 pickedIds
+    onCreateTasks([newTask]);
+  };
+
+  const confirmPicked = (candidates: CandidateItem[]) => {
+    const cands = candidates.filter((c) => pickedIds.includes(c.id));
     if (!cands.length) return;
     const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    const stamp = Date.now().toString().slice(-4);
     const newTasks: IntakeTask[] = cands.map((c, idx) => ({
-      id: `NEW-${Date.now().toString().slice(-3)}${idx}`,
-      source: "对话找品",
+      id: `NEW-${stamp}-${idx + 1}`,
+      source: c.is_live ? "SHEIN联网" : "对话找品",
       title: c.title,
       theme: c.theme,
       stores: [...targetStores],
@@ -169,13 +189,8 @@ export function WorkbenchPage({
       note: c.match_reason || "主题匹配通过",
       created_at: now,
     }));
+    setPickedIds((prev) => prev.filter((id) => !cands.some((c) => c.id === id)));
     onCreateTasks(newTasks);
-    const label = targetStores.length === 6 ? "全部6店" : targetStores.join("、");
-    setMessages((prev) => [
-      ...prev,
-      { role: "assistant", text: `已确认入选「${cands.map((c) => c.title).join("、")}」→ 上架至 ${label}，已进入合规 → 类目 → 定价 → 审批 → 导出流水线。` },
-    ]);
-    setPickedIds([]);
   };
 
   const submitUpload = () => {
@@ -291,28 +306,30 @@ export function WorkbenchPage({
                                     {c.match_reason}
                                   </div>
                                   <div className="pill-row">
-                                    <button className="btn primary" style={{ flex: 1, padding: "7px 12px" }} onClick={() => confirmCandidates([c])}>
+                                    <button type="button" className="btn primary" style={{ flex: 1, padding: "7px 12px" }} onClick={() => confirmSingle(c)}>
                                       是这个
                                     </button>
                                     <button
-                                      className="btn ghost"
-                                      style={{ padding: "7px 12px" }}
+                                      type="button"
+                                      className={`btn ${picked ? "primary" : "ghost"}`}
+                                      style={{ padding: "7px 12px", background: picked ? "linear-gradient(120deg,#1d9e57,#16a34a)" : undefined }}
                                       onClick={() => setPickedIds((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}
                                     >
-                                      {picked ? "已勾" : "勾选"}
+                                      {picked ? "✓ 已勾" : "勾选"}
                                     </button>
                                   </div>
                                 </div>
                               );
                             })}
                           </div>
-                          {pickedIds.length > 0 && (
-                            <div style={{ marginTop: 10 }}>
+                          {m.candidates.some((c) => pickedIds.includes(c.id)) && (
+                            <div style={{ marginTop: 12 }}>
                               <button
+                                type="button"
                                 className="btn primary"
-                                onClick={() => confirmCandidates(m.candidates!.filter((c) => pickedIds.includes(c.id)))}
+                                onClick={() => confirmPicked(m.candidates!)}
                               >
-                                确认入选所选（{pickedIds.length}）
+                                已选 {m.candidates.filter((c) => pickedIds.includes(c.id)).length} 款，确认上架 →
                               </button>
                             </div>
                           )}

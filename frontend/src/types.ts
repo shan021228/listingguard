@@ -59,7 +59,7 @@ export interface ShopCard {
 
 export interface IntakeTask {
   id: string;
-  source: "对话找品" | "上传设计";
+  source: "对话找品" | "上传设计" | "SHEIN联网";
   title: string;
   theme: string;
   stores: string[];

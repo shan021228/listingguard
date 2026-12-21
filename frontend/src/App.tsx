@@ -19,6 +19,7 @@ export function App() {
   const [libFilter, setLibFilter] = useState<"all" | "pass" | "block" | "hold">("all");
   const [approvals, setApprovals] = useState<Record<string, DemoApprovalRecord>>({});
   const [intakeTasks, setIntakeTasks] = useState<IntakeTask[]>([]);
+  const [highlightedTaskIds, setHighlightedTaskIds] = useState<string[]>([]);
   const [shops, setShops] = useState<ShopCard[]>([]);
   const [focusedShop, setFocusedShop] = useState<string | null>(null);
 
@@ -93,7 +94,11 @@ export function App() {
             hasDecisions={approvalRecords.length > 0}
             onApprove={onApprove}
             onResetApprovals={() => setApprovals({})}
-            onCreateTasks={(ts) => setIntakeTasks((prev) => [...ts, ...prev])}
+            onCreateTasks={(ts) => {
+              setIntakeTasks((prev) => [...ts, ...prev]);
+              setHighlightedTaskIds(ts.map((t) => t.id));
+              setActive("tasks");
+            }}
             onOpenShop={(sid) => {
               setFocusedShop(sid);
               setActive("shops");
@@ -177,6 +182,8 @@ export function App() {
             items={items}
             intakeTasks={intakeTasks}
             counts={counts}
+            highlightedIds={highlightedTaskIds}
+            onClearHighlight={() => setHighlightedTaskIds([])}
             onGoApproval={() => setActive("approval")}
             onAdvanceIntake={(id) =>
               setIntakeTasks((prev) =>

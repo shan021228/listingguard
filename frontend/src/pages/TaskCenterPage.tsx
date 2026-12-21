@@ -31,6 +31,8 @@ interface Props {
   items: ProductItem[];
   intakeTasks: IntakeTask[];
   counts: { exported: number; blocked: number; held: number };
+  highlightedIds?: string[];
+  onClearHighlight?: () => void;
   onGoApproval: () => void;
   onAdvanceIntake: (id: string) => void;
 }
@@ -43,7 +45,7 @@ function dwellFor(item: ProductItem, idx: number): string {
   return `${20 + (idx % 7) * 5}m`;
 }
 
-export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdvanceIntake }: Props) {
+export function TaskCenterPage({ items, intakeTasks, counts, highlightedIds = [], onClearHighlight, onGoApproval, onAdvanceIntake }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
@@ -261,20 +263,25 @@ export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdv
                 {colCards.length === 0 ? (
                   <div className="tc-empty">当前筛选无任务</div>
                 ) : (
-                  colCards.map((card) => (
+                  colCards.map((card) => {
+                    const isNew = highlightedIds.includes(card.id);
+                    return (
                     <button
                       key={card.id}
-                      className={`tc-card-3${card.stuck ? " stuck" : ""}`}
-                      onClick={() => setSelected(card)}
+                      className={`tc-card-3${card.stuck ? " stuck" : ""}${isNew ? " new-hl" : ""}`}
+                      onClick={() => { setSelected(card); if (isNew && onClearHighlight) onClearHighlight(); }}
                     >
                       <div className="tc-card-3-top">
                         <img src={`/demo_images/${card.image_file}`} alt={card.id} />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div className="tc-card-row" style={{ marginTop: 0 }}>
                             <span className="tc-code">{card.id}</span>
-                            <span className={`badge ${card.statusCls}`} style={{ fontSize: 11, padding: "2px 8px" }}>
-                              {card.statusText}
-                            </span>
+                            <div className="pill-row" style={{ gap: 4 }}>
+                              {isNew && <span className="badge b" style={{ fontSize: 10, padding: "1px 6px" }}>新任务</span>}
+                              <span className={`badge ${card.statusCls}`} style={{ fontSize: 11, padding: "2px 8px" }}>
+                                {card.statusText}
+                              </span>
+                            </div>
                           </div>
                           <div className="tc-meta" style={{ marginTop: 6, fontSize: 12.5 }}>
                             {card.theme} · {card.store}
@@ -284,7 +291,8 @@ export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdv
                       </div>
                       {card.stuck && <div className="tc-stuck-why">⚠ {card.reason}</div>}
                     </button>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
