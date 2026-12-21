@@ -353,28 +353,6 @@ def workbench():
                     unsafe_allow_html=True,
                 )
 
-        # 3. 中部：紫色渐变横幅，宽度占左加中部（约四分之三，不拉满整行）
-        a_group = [x for x in raw_items if x.get("group") == "A"]
-        high = [x for x in a_group if x.get("expected") == "block"]
-        low = [x for x in a_group if x.get("expected") == "pass"]
-        recall = sum(x["decision"] == "block" for x in high) / len(high) if high else 0
-        false_kill = sum(x["decision"] == "block" for x in low) / len(low) if low else 0
-        b_group = [x for x in raw_items if x.get("group") == "B"]
-        rule_types = {x["stage"] for x in b_group}
-        matched_types = {
-            stage for stage in rule_types
-            if all(x["decision"] == x["expected"] for x in b_group if x["stage"] == stage)
-        }
-        st.markdown(
-            f'<div class="lg-eval-banner">'
-            f'<div><small>评测处置正确</small><strong>{data["correct_count"]}/{total}</strong></div>'
-            f'<div><strong>{recall:.0%}</strong><small>A 组召回率</small></div>'
-            f'<div><strong>{false_kill:.0%}</strong><small>误杀率</small></div>'
-            f'<div><strong>{len(matched_types)}/{len(rule_types)}</strong><small>合成难例拦截</small></div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-
         # 4. 下部左：上新流水线卡；下部右：Agent 状态卡（7 行真实架构）
         lower_left, lower_right = st.columns([1, 1], gap="large")
         with lower_left:
