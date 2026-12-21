@@ -58,17 +58,25 @@ def decision_counts(items):
     return Counter(item["decision"] for item in items)
 
 
-def donut_chart(items):
+def donut_chart(items, *, legend=True, center_label=False):
     counts = decision_counts(items)
     rows = [{"处置": label, "商品数": counts[key]} for key, label in
             (("pass", "已导出"), ("block", "已拦截"), ("hold", "待处理"))]
-    return alt.Chart(pd.DataFrame(rows)).mark_arc(innerRadius=70, outerRadius=115).encode(
+    arc = alt.Chart(pd.DataFrame(rows)).mark_arc(innerRadius=70, outerRadius=115).encode(
         theta=alt.Theta("商品数:Q"),
         color=alt.Color("处置:N", scale=alt.Scale(
             domain=["已导出", "已拦截", "待处理"],
             range=[COLORS["pass"], COLORS["block"], COLORS["hold"]]),
-            legend=alt.Legend(orient="bottom")),
+            legend=alt.Legend(orient="bottom") if legend else None),
         tooltip=["处置:N", "商品数:Q"])
+    if not center_label:
+        return arc
+    # 中心数字画在同一 Vega 画布内，避免 Streamlit 容器尺寸变化导致 HTML 覆盖层错位。
+    center = alt.Chart(pd.DataFrame({"总数": [str(len(items))]})).mark_text(
+        fontSize=35, fontWeight="bold", color="#292942", dy=-10).encode(text="总数:N")
+    caption = alt.Chart(pd.DataFrame({"说明": ["款评测集"]})).mark_text(
+        fontSize=12, color="#77738e", dy=19).encode(text="说明:N")
+    return alt.layer(arc, center, caption).configure(background="transparent")
 
 
 def theme_counts(items, products):

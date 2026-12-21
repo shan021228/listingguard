@@ -3,8 +3,15 @@ port = 8501
 headless = true
 
 [theme]
-base = "dark"
-primaryColor = "#818CF8"
-backgroundColor = "#0C1221"
-secondaryBackgroundColor = "#1D2742"
-textColor = "#F4F7FB"
+base = "light"
+primaryColor = "#6957D9"
+backgroundColor = "#F4F2FC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#24243B"
+
+[theme.sidebar]
+backgroundColor = "#17172A"
+secondaryBackgroundColor = "#25243D"
+textColor = "#F8F7FF"
+borderColor = "#33314F"
+primaryColor = "#A39AFF"

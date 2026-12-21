@@ -13,7 +13,7 @@ $env:DEMO_READONLY = "1"
 py -m streamlit run app.py
 ```
 
-部署到 Streamlit Community Cloud 时，仓库入口选 `app.py`，在 **Advanced settings → Secrets** 填入 `DEMO_READONLY = "1"`，无需提供任何 LLM API key；建议选择与本地相同的 Python 3.13。`DEMO_READONLY` 是公开模式开关，不是密钥。`.streamlit/config.toml` 提供深色主题和本地端口；Cloud 可以覆盖端口。公开版隐藏评测重跑与审批提交，所有页面只读取打包快照。部署操作由仓库所有者完成。
+部署到 Streamlit Community Cloud 时，仓库入口选 `app.py`，在 **Advanced settings → Secrets** 填入 `DEMO_READONLY = "1"`，无需提供任何 LLM API key；建议选择与本地相同的 Python 3.13。`DEMO_READONLY` 是公开模式开关，不是密钥。`.streamlit/config.toml` 提供浅色主题、深色侧栏和本地端口；Cloud 可以覆盖端口。公开版隐藏评测重跑与审批提交，所有页面只读取打包快照。部署操作由仓库所有者完成。
 
 部署时可先选 `xxx.streamlit.app` 子域名；Community Cloud 不提供自有域名绑定。若需自有域名入口，在域名注册商或 Cloudflare 配置 URL 重定向到该子域名，应用代码无需改动。不要把 `.streamlit/secrets.toml` 提交到仓库。应用连续 12 小时无访问可能休眠，面试官首次打开时请稍等并按页面提示唤醒；投递或面试前可自行访问检查。公开版的 `requirements.txt` 仅安装界面依赖，启动时不导入 LangGraph、Chroma 或 embedding 模型。
 
@@ -80,11 +80,10 @@ py -m pytest -q
 - `demo_images/`：公开版的 50 张合规评测演示缩略图
 - `requirements.txt`、`requirements-full.txt`：分别用于云端只读界面和本地完整流水线
 - `output/results.json`、`output/eval_report.md`、`output/products.db`、`output/packages/*.json`：仓库内的只读实测快照
-- `.streamlit/config.toml`：深色主题与本地端口
+- `.streamlit/config.toml`：浅色主题、深色侧栏与本地端口
 
 ## 评测口径
 
 A 组 34 款图片合规：高风险召回率 = 18 款预期高风险中被 block 的比例；低风险误杀率 = 16 款预期低风险中被 block 的比例。hold 不算成功拦截。B 组 6 款验证确定性闸门；E18/E45 的 15 元活动价由 `eval_fixtures.json` 提供，经编排中的正式价格下限闸门处理。C 组 10 款验证季节、定价、授权与注入处置，不并入 A 组分母。报告另列总处置正确数/50；不一致款进入 Badcase 列表，冻结标注不随运行修改。
 
 商品包中的活动价是成本乘安全边际的占位价，不能直接上架。授权字段全符也须人工核验真实性。
-

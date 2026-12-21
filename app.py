@@ -84,39 +84,77 @@ def latest_approval(db, product_id):
     return dict(row) if row else None
 
 def workbench():
-    page_title("工作台", ":material/dashboard:")
     data, db, products = source_data()
     with db:
         items = data["items"]
         counts = count_statuses(items)
-        a,b,c = st.columns(3)
-        with a:
-            status_card("待人工处理", counts["held"], len(items), "pending_actions", "orange")
-        with b:
-            status_card("已拦截", counts["blocked"], len(items), "gpp_bad", "red")
-        with c:
-            status_card("已导出", counts["exported"], len(items), "check_circle", "green")
-        st.caption(f"评测日期 {data['run_date']} · 覆盖 {data['coverage']} · 处置正确 {data['correct_count']}/{len(items)}")
-        left, right = st.columns([1.13, .87])
+        total = len(items)
+        top_left, top_right = st.columns([3, 2], vertical_alignment="center")
+        with top_left:
+            st.markdown(f'<h1 class="lg-hero"><span>{total}</span>款，一眼看清。</h1>', unsafe_allow_html=True)
+        with top_right:
+            pill, action = st.columns([1, 1])
+            pill.markdown(f'<div class="lg-hold-pill">● 待人工 {counts["held"]} 款</div>', unsafe_allow_html=True)
+            if action.button("数据评测 ↗", key="workbench_evaluation", type="primary", width="stretch"):
+                st.switch_page(pages["系统"][1])
+
+        left, right = st.columns([1.12, .88], gap="large")
         with left:
-            st.subheader("处置分布")
-            with st.container(key="chart_decisions"):
-                st.altair_chart(donut_chart(items), height=300, width="stretch",
-                                alt=f"本轮已导出 {counts['exported']}、已拦截 {counts['blocked']}、待处理 {counts['held']} 款")
+            with st.container(key="overview_donut", border=False):
+                st.markdown('<div class="lg-section-kicker">本轮评测</div><h2 class="lg-card-heading">处置分布</h2>', unsafe_allow_html=True)
+                st.altair_chart(donut_chart(items, legend=False, center_label=True), height=280, width="stretch",
+                                alt=f"已导出 {counts['exported']}、已拦截 {counts['blocked']}、待处理 {counts['held']} 款")
+                for label, key, color in (("已拦截", "blocked", "red"), ("已导出", "exported", "green"), ("待人工", "held", "yellow")):
+                    if st.button(f"{label}  {counts[key]} 款  /  {counts[key] / total:.0%}    ↗", key=f"legend_{key}", width="stretch"):
+                        st.session_state["product_filter"] = {"blocked": "已拦截", "exported": "已导出", "held": "待处理"}[key]
+                        st.switch_page(pages["运营"][1])
         with right:
-            st.subheader("主题分布")
-            themes = theme_counts(items, products)
-            with st.container(key="chart_themes"):
-                st.altair_chart(bar_chart([{"主题": theme, "商品数": count} for theme, count in themes.items()],
-                                          label="主题", value="商品数"), height=300, width="stretch",
-                                alt="本轮商品按主题划分的数量")
-        st.subheader(f"{len(items)} 款状态总览")
-        st.dataframe(styled_rows([
-            {"编号": x["id"], "主题": products.get(x["id"], {}).get("theme", ""),
-             "风险": x["risk_level"], "处置": x["decision"], "环节": x["stage"],
-             "最终状态": status_label(x)}
-            for x in items], ("风险", "处置")), hide_index=True, width="stretch",
-            alt=f"{len(items)} 款商品的风险、处置与最终状态总览")
+            cards = (("已导出", "exported", "green", "✓"), ("已拦截", "blocked", "red", "⊘"),
+                     ("待人工", "held", "yellow", "◷"))
+            for label, key, color, icon in cards:
+                value = counts[key]
+                st.markdown(f'<div class="lg-mini-card lg-{color}"><span class="lg-mini-icon">{icon}</span>'
+                            f'<div class="lg-mini-label">{label}</div><div class="lg-mini-value">{value}<small> 款</small></div>'
+                            f'<div class="lg-progress"><span style="width:{100 * value / total:.1f}%"></span></div></div>',
+                            unsafe_allow_html=True)
+            slots = store_slots(db)
+            st.markdown(f'<div class="lg-mini-card lg-purple"><span class="lg-mini-icon">⌂</span>'
+                        f'<div class="lg-mini-label">店铺矩阵 · 占位</div><div class="lg-mini-value">{len(slots)}<small> 店</small></div>'
+                        '<div class="lg-mini-foot">目标 120 款/天 · 非实际产能</div></div>', unsafe_allow_html=True)
+
+        a_group = [x for x in items if x.get("group") == "A"]
+        high = [x for x in a_group if x.get("expected") == "block"]
+        low = [x for x in a_group if x.get("expected") == "pass"]
+        recall = sum(x["decision"] == "block" for x in high) / len(high) if high else 0
+        false_kill = sum(x["decision"] == "block" for x in low) / len(low) if low else 0
+        b_group = [x for x in items if x.get("group") == "B"]
+        rule_types = {x["stage"] for x in b_group}
+        matched_types = {stage for stage in rule_types if all(x["decision"] == x["expected"] for x in b_group if x["stage"] == stage)}
+        st.markdown(f'<div class="lg-eval-banner"><div><small>评测处置正确</small><strong>{data["correct_count"]}/{total}</strong></div>'
+                    f'<div><strong>{recall:.0%}</strong><small>A 组召回率</small></div>'
+                    f'<div><strong>{false_kill:.0%}</strong><small>低风险误杀率</small></div>'
+                    f'<div><strong>{len(matched_types)}/{len(rule_types)}</strong><small>确定性规则类型符合</small></div></div>', unsafe_allow_html=True)
+
+        lower_left, lower_right = st.columns([1, 1], gap="large")
+        with lower_left:
+            st.markdown('<div class="lg-section-kicker">PROCESS</div><h2 class="lg-card-heading">上新流水线</h2>', unsafe_allow_html=True)
+            steps = (("01", "选品与主题识别", f"{total} 款已导入"),
+                     ("02", "合规预检", f"拦截 {counts['blocked']} 款"),
+                     ("03", "人工审批", f"待处理 {counts['held']} 款"),
+                     ("04", "文案生成与导出", f"已导出 {counts['exported']} 款"))
+            st.markdown('<div class="lg-process">' + ''.join(f'<div class="lg-process-row"><b>{n}</b><span>{escape(name)}</span><em>{escape(note)}</em></div>' for n, name, note in steps) + '</div>', unsafe_allow_html=True)
+        with lower_right:
+            st.markdown('<div class="lg-section-kicker">AGENTS</div><h2 class="lg-card-heading">Agent 状态</h2>', unsafe_allow_html=True)
+            summary = monitor_summary(db)
+            meta = monitor_run_meta(db)
+            if summary:
+                st.caption(f"最近批次 {meta['run_type'] if meta else '未知'} · {meta['status'] if meta else '未知'}")
+                st.markdown('<div class="lg-agents">' + ''.join(
+                    f'<div class="lg-agent-row"><span>● {escape(row["Agent"])}</span><em>{row["调用次数"]} 次调用</em></div>'
+                    for row in summary) + '<div class="lg-agent-row"><span>○ 选品 Agent</span><em>本批未运行</em></div></div>',
+                    unsafe_allow_html=True)
+            else:
+                st.info("本批暂无 Agent 运行记录。")
 
 @st.dialog("商品详情", width="large")
 def product_dialog(item, product):
@@ -150,7 +188,8 @@ def product_library():
     data, db, products = source_data()
     with db:
         items = data["items"]
-        status_filter = st.segmented_control("处置筛选", ["全部", "已导出", "已拦截", "待处理"], default="全部")
+        status_filter = st.segmented_control("处置筛选", ["全部", "已导出", "已拦截", "待处理"],
+                                             default="全部", key="product_filter")
         filter_values = {"全部": None, "已导出": "pass", "已拦截": "block", "待处理": "hold"}
         visible = [x for x in items if filter_values[status_filter] in (None, x["decision"])]
         st.caption(f"当前显示 {len(visible)} / {len(items)} 款")
@@ -501,22 +540,27 @@ def settings_page():
     st.table(settings, border="horizontal", width="content", alt="模型配置与只读开关状态")
     st.caption("设置只读；请在启动应用的环境中配置，不在页面输入或显示密钥。")
 
+_nav_snapshot = load_results()
+_nav_items = _nav_snapshot["items"] if _nav_snapshot else []
+_nav_counts = count_statuses(_nav_items)
+_nav_db = connect()
+_nav_store_count = len(store_slots(_nav_db))
+_nav_db.close()
+st.logo(str(ROOT / "listingguard_logo.svg"), size="large")
 pages = {
-    "工作": [
-        st.Page(workbench, title="工作台", icon=":material/home:"),
-        st.Page(product_library, title="商品库", icon=":material/inventory_2:"),
+    "运营": [
+        st.Page(workbench, title="工作台", icon=":material/home:", url_path="workbench"),
+        st.Page(product_library, title=f"商品库  {len(_nav_items)}", icon=":material/inventory_2:", url_path="product_library"),
         st.Page(task_page, title="上架任务", icon=":material/checklist:", url_path="tasks"),
-        st.Page(approval_center, title="审批中心", icon=":material/approval:"),
+        st.Page(approval_center, title=f"审批中心  {_nav_counts['held']}", icon=":material/approval:", url_path="approval_center"),
     ],
     "风控与店铺": [
-        st.Page(compliance_page, title="合规中心", icon=":material/shield:", url_path="compliance"),
-        st.Page(shops_page, title="店铺管理", icon=":material/store:", url_path="shops"),
-    ],
-    "Agent": [
-        st.Page(monitor_page, title="Agent 监控", icon=":material/smart_toy:", url_path="monitor"),
-        st.Page(evaluation_page, title="数据评测", icon=":material/analytics:"),
+        st.Page(compliance_page, title=f"合规中心  {_nav_counts['blocked']}", icon=":material/shield:", url_path="compliance"),
+        st.Page(shops_page, title=f"店铺管理  {_nav_store_count}", icon=":material/store:", url_path="shops"),
     ],
     "系统": [
+        st.Page(monitor_page, title="Agent 监控", icon=":material/smart_toy:", url_path="monitor"),
+        st.Page(evaluation_page, title="数据评测", icon=":material/analytics:", url_path="evaluation_page"),
         st.Page(history_page, title="历史记录", icon=":material/history:", url_path="history"),
         st.Page(settings_page, title="设置", icon=":material/settings:", url_path="settings"),
     ],
