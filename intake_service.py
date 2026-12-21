@@ -38,23 +38,51 @@ SEASON_WINDOW_SCORES = {
 
 DEMO_SOURCE_LABEL = "演示候选数据 · 占位货盘接口"
 
-# 占位候选池（仅用于上新入口演示；图片读取 demo_images/；不代表真实在售信息）。
+# 占位候选池（覆盖新年/圣诞节/万圣节/生日/日常/婚礼花墙；图片仅读 demo_images/；不代表真实在售信息）。
 PLACEHOLDER_CANDIDATES = (
+    # 新年
     {
-        "id": "CAND-01",
-        "title": "南瓜蜘蛛网背景布",
-        "theme": "万圣节",
-        "style": "南瓜蜘蛛网",
-        "tags": ("万圣节", "南瓜", "拍照", "背景布", "派对", "装饰"),
+        "id": "CAND-NY1",
+        "title": "新年烟花背景布",
+        "theme": "新年",
+        "style": "新年烟花",
+        "tags": ("新年", "春节", "元旦", "跨年", "烟花", "拍照", "背景布", "派对"),
         "price_yuan": 28,
         "cost_yuan": 14,
         "size": "150x210cm",
         "material": "涤纶",
         "source": DEMO_SOURCE_LABEL,
-        "image_file": "E01_南瓜蜘蛛网.jpg",
+        "image_file": "E33_新年烟花.jpg",
     },
     {
-        "id": "CAND-02",
+        "id": "CAND-NY2",
+        "title": "黑金跨年派对背景布",
+        "theme": "新年",
+        "style": "黑金跨年",
+        "tags": ("新年", "跨年", "元旦", "派对", "拍照", "背景布", "贺岁"),
+        "price_yuan": 26,
+        "cost_yuan": 13,
+        "size": "150x210cm",
+        "material": "涤纶",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E14_毕业黑金.jpg",
+    },
+    {
+        "id": "CAND-NY3",
+        "title": "金色星空新年背景布",
+        "theme": "新年",
+        "style": "星空跨年",
+        "tags": ("新年", "春节", "元旦", "星空", "拍照", "背景布", "便宜"),
+        "price_yuan": 24,
+        "cost_yuan": 12,
+        "size": "150x210cm",
+        "material": "涤纶",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E19_星空银河.jpg",
+    },
+    # 圣诞节
+    {
+        "id": "CAND-XM1",
         "title": "圣诞树雪花背景布",
         "theme": "圣诞节",
         "style": "圣诞树雪花",
@@ -67,33 +95,7 @@ PLACEHOLDER_CANDIDATES = (
         "image_file": "E06_圣诞树雪花.jpg",
     },
     {
-        "id": "CAND-03",
-        "title": "生日气球背景布",
-        "theme": "日常",
-        "style": "生日气球",
-        "tags": ("日常", "生日", "气球", "拍照", "背景布", "派对"),
-        "price_yuan": 24,
-        "cost_yuan": 12,
-        "size": "150x210cm",
-        "material": "乙烯基",
-        "source": DEMO_SOURCE_LABEL,
-        "image_file": "E05_生日气球.jpg",
-    },
-    {
-        "id": "CAND-04",
-        "title": "婚礼花墙背景布",
-        "theme": "婚礼花墙",
-        "style": "婚礼花墙",
-        "tags": ("婚礼", "花墙", "拍照", "背景布", "摄影", "装饰"),
-        "price_yuan": 38,
-        "cost_yuan": 20,
-        "size": "210x150cm",
-        "material": "棉布",
-        "source": DEMO_SOURCE_LABEL,
-        "image_file": "E09_婚礼花墙.jpg",
-    },
-    {
-        "id": "CAND-05",
+        "id": "CAND-XM2",
         "title": "姜饼屋圣诞背景布",
         "theme": "圣诞节",
         "style": "姜饼屋",
@@ -106,20 +108,7 @@ PLACEHOLDER_CANDIDATES = (
         "image_file": "E15_姜饼屋.jpg",
     },
     {
-        "id": "CAND-06",
-        "title": "热带绿叶背景布",
-        "theme": "日常",
-        "style": "热带绿叶",
-        "tags": ("日常", "热带", "绿叶", "拍照", "背景布", "简约"),
-        "price_yuan": 22,
-        "cost_yuan": 11,
-        "size": "150x210cm",
-        "material": "涤纶",
-        "source": DEMO_SOURCE_LABEL,
-        "image_file": "E17_热带绿叶.jpg",
-    },
-    {
-        "id": "CAND-07",
+        "id": "CAND-XM3",
         "title": "圣诞雪人背景布",
         "theme": "圣诞节",
         "style": "圣诞雪人",
@@ -131,8 +120,22 @@ PLACEHOLDER_CANDIDATES = (
         "source": DEMO_SOURCE_LABEL,
         "image_file": "E26_圣诞雪人.jpg",
     },
+    # 万圣节
     {
-        "id": "CAND-08",
+        "id": "CAND-HW1",
+        "title": "南瓜蜘蛛网背景布",
+        "theme": "万圣节",
+        "style": "南瓜蜘蛛网",
+        "tags": ("万圣节", "南瓜", "拍照", "背景布", "派对", "装饰"),
+        "price_yuan": 28,
+        "cost_yuan": 14,
+        "size": "150x210cm",
+        "material": "涤纶",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E01_南瓜蜘蛛网.jpg",
+    },
+    {
+        "id": "CAND-HW2",
         "title": "女巫帽万圣背景布",
         "theme": "万圣节",
         "style": "女巫帽",
@@ -144,19 +147,115 @@ PLACEHOLDER_CANDIDATES = (
         "source": DEMO_SOURCE_LABEL,
         "image_file": "E13_女巫帽.jpg",
     },
+    {
+        "id": "CAND-HW3",
+        "title": "幽灵南瓜背景布",
+        "theme": "万圣节",
+        "style": "幽灵南瓜",
+        "tags": ("万圣节", "幽灵", "南瓜", "拍照", "背景布", "派对"),
+        "price_yuan": 25,
+        "cost_yuan": 12,
+        "size": "150x210cm",
+        "material": "涤纶",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E27_幽灵南瓜.jpg",
+    },
+    # 生日
+    {
+        "id": "CAND-BD1",
+        "title": "生日气球背景布",
+        "theme": "生日",
+        "style": "生日气球",
+        "tags": ("生日", "庆生", "气球", "拍照", "背景布", "派对"),
+        "price_yuan": 24,
+        "cost_yuan": 12,
+        "size": "150x210cm",
+        "material": "乙烯基",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E05_生日气球.jpg",
+    },
+    {
+        "id": "CAND-BD2",
+        "title": "生日彩带气球背景布",
+        "theme": "生日",
+        "style": "生日彩带",
+        "tags": ("生日", "庆生", "气球", "彩带", "拍照", "背景布", "派对"),
+        "price_yuan": 27,
+        "cost_yuan": 13,
+        "size": "150x210cm",
+        "material": "涤纶",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E28_生日气球彩带.jpg",
+    },
+    # 日常
+    {
+        "id": "CAND-DL1",
+        "title": "热带绿叶背景布",
+        "theme": "日常",
+        "style": "热带绿叶",
+        "tags": ("日常", "热带", "绿叶", "拍照", "背景布", "简约", "通用"),
+        "price_yuan": 22,
+        "cost_yuan": 11,
+        "size": "150x210cm",
+        "material": "涤纶",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E17_热带绿叶.jpg",
+    },
+    {
+        "id": "CAND-DL2",
+        "title": "星星月亮日常背景布",
+        "theme": "日常",
+        "style": "星星月亮",
+        "tags": ("日常", "星星", "月亮", "拍照", "背景布", "简约", "通用"),
+        "price_yuan": 25,
+        "cost_yuan": 12,
+        "size": "150x210cm",
+        "material": "涤纶",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E30_星星月亮.jpg",
+    },
+    # 婚礼花墙
+    {
+        "id": "CAND-WD1",
+        "title": "婚礼花墙背景布",
+        "theme": "婚礼花墙",
+        "style": "婚礼花墙",
+        "tags": ("婚礼", "花墙", "婚庆", "拍照", "背景布", "摄影", "装饰"),
+        "price_yuan": 38,
+        "cost_yuan": 20,
+        "size": "210x150cm",
+        "material": "棉布",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E09_婚礼花墙.jpg",
+    },
+    {
+        "id": "CAND-WD2",
+        "title": "婚礼花环背景布",
+        "theme": "婚礼花墙",
+        "style": "婚礼花环",
+        "tags": ("婚礼", "花环", "花墙", "婚庆", "拍照", "背景布", "装饰"),
+        "price_yuan": 34,
+        "cost_yuan": 17,
+        "size": "210x150cm",
+        "material": "棉布",
+        "source": DEMO_SOURCE_LABEL,
+        "image_file": "E29_婚礼花环.jpg",
+    },
 )
 
+SUPPORTED_THEMES = ("新年", "圣诞节", "万圣节", "生日", "婚礼花墙", "日常")
 THEME_KEYWORDS = (
-    ("圣诞节", ("圣诞节", "圣诞", "雪花", "雪人", "姜饼")),
-    ("万圣节", ("万圣节", "万圣", "南瓜", "女巫", "蜘蛛", "幽灵")),
-    ("婚礼花墙", ("婚礼", "花墙", "花环")),
-    ("日常", ("生日", "气球", "热带", "绿叶", "日常")),
+    ("新年", ("新年", "春节", "元旦", "跨年", "过年", "贺岁", "新春", "烟花")),
+    ("圣诞节", ("圣诞节", "圣诞", "雪花", "雪人", "姜饼", "平安夜")),
+    ("万圣节", ("万圣节", "万圣", "南瓜", "女巫", "蜘蛛", "幽灵", "鬼怪")),
+    ("生日", ("生日", "庆生", "气球", "彩带")),
+    ("婚礼花墙", ("婚礼", "花墙", "花环", "婚庆")),
+    ("日常", ("日常", "热带", "绿叶", "星星", "月亮", "简约", "通用")),
 )
 SCENE_KEYWORDS = ("拍照", "摄影", "派对", "装饰", "简约", "背景布")
 CONFIRM_PATTERN = re.compile(r"(是这个|就这个|就是它|确认入选|确认|就要这个|就选|选好了|可以的|可以)")
 REJECT_PATTERN = re.compile(r"(不是|不要|换一批|换个|换一款|不喜欢|不合适|重新找|重搜)")
 CHEAPER_PATTERN = re.compile(r"(太贵|更便宜|便宜点|便宜些|再便宜|低价|降价)")
-PRICE_MAX_PATTERN = re.compile(r"(?:不超过|低于|最多|预算|以内|以下)?\s*(\d+(?:\.\d+)?)\s*(?:元|块)?\s*(?:以内|以下|内|左右)?")
 
 
 def _timestamp(now=None):
@@ -200,8 +299,22 @@ def _extract_price_max(text):
     return None
 
 
+def _is_followup_refine(clean):
+    """是否为基于上一轮结果的追问（更便宜 / 换一批 / 只改预算）。"""
+    return bool(CHEAPER_PATTERN.search(clean) or REJECT_PATTERN.search(clean))
+
+
+def _has_explicit_other_topic(clean):
+    """当输入含主题修饰词（如「X主题」「适合X的」「X风」）却未命中词表时，判定为未知主题。"""
+    if re.search(r"(?:主题|风格|系列)", clean):
+        return True
+    if re.search(r"适合\s*.{1,6}?(?:的|背景布|布)", clean):
+        return True
+    return False
+
+
 def parse_intake_intent(text, prev_state=None):
-    """确定性自然语言意图解析（不调模型、可离线单测）。"""
+    """确定性自然语言意图解析（先识别主题，再识别价带；不拿其他主题凑数）。"""
     prev = prev_state or {}
     clean = (text or "").strip()
     if not clean:
@@ -216,20 +329,43 @@ def parse_intake_intent(text, prev_state=None):
     explicit_max = _extract_price_max(clean)
     wants_cheaper = bool(CHEAPER_PATTERN.search(clean))
     is_reject = bool(REJECT_PATTERN.search(clean))
-    is_confirm = bool(CONFIRM_PATTERN.search(clean)) and not is_reject and not wants_cheaper and not detected_theme and explicit_max is None
+    is_confirm = (
+        bool(CONFIRM_PATTERN.search(clean))
+        and not is_reject
+        and not wants_cheaper
+        and not detected_theme
+        and explicit_max is None
+    )
 
     if is_confirm and prev.get("last_candidates"):
         return {"action": "confirm"}
 
-    theme = detected_theme if detected_theme else prev.get("theme", "全部")
-    # 换主题时重置排除列表，保留其他新条件
-    exclude_ids = set() if (detected_theme and detected_theme != prev.get("theme")) else set(prev.get("exclude_ids", []))
+    prev_theme = prev.get("theme")
     prev_shown = prev.get("last_candidates", [])
+
+    # 主题识别优先级最高：
+    # 1. 命中主题词表 -> 使用新主题
+    # 2. 未命中词表但明显是纯追问（更便宜/换一批/只改价带）且上一轮有主题 -> 沿用上一轮主题
+    # 3. 未命中词表的新需求 -> theme=None（明确回复未找到对应主题，绝不回退成“全部”凑数！）
+    if detected_theme is not None:
+        theme = detected_theme
+        unmatched_theme = False
+    elif (wants_cheaper or is_reject or (explicit_max is not None and not _has_explicit_other_topic(clean))) and prev_theme:
+        theme = prev_theme
+        unmatched_theme = False
+    else:
+        theme = None
+        unmatched_theme = True
+
+    exclude_ids = (
+        set()
+        if (detected_theme and detected_theme != prev_theme)
+        else set(prev.get("exclude_ids", []))
+    )
 
     price_max = explicit_max if explicit_max is not None else prev.get("price_max")
     if wants_cheaper:
         if prev_shown:
-            # 以当前最高价为基准向下收紧，确保能筛出更便宜的款
             cur_max = max(c["price_yuan"] for c in prev_shown)
             cur_min = min(c["price_yuan"] for c in prev_shown)
             price_max = max(15.0, float(cur_max - 1) if cur_max > cur_min else float(cur_min - 3))
@@ -243,12 +379,13 @@ def parse_intake_intent(text, prev_state=None):
             exclude_ids.add(cand["id"])
 
     keywords = [kw for kw in SCENE_KEYWORDS if kw in clean]
-    if not keywords:
+    if not keywords and not unmatched_theme:
         keywords = list(prev.get("keywords", []))
 
     return {
         "action": "search",
         "theme": theme,
+        "unmatched_theme": unmatched_theme,
         "price_max": price_max,
         "keywords": keywords,
         "exclude_ids": sorted(exclude_ids),
@@ -258,10 +395,12 @@ def parse_intake_intent(text, prev_state=None):
 
 
 def search_demo_catalog(intent, *, candidates=None, trend_path=TREND_DATA, limit=3):
-    """按解析后的主题、价格上限、场景关键词筛选占位候选池并返回匹配理由。"""
+    """匹配优先级：主题/场景关键词第一，价带第二。识别不到主题时返回空列表，绝不凑数。"""
+    if intent.get("unmatched_theme") or not intent.get("theme"):
+        return []
     pool = PLACEHOLDER_CANDIDATES if candidates is None else candidates
     heat_map = _load_trend_heat(trend_path)
-    theme = intent.get("theme", "全部")
+    theme = intent["theme"]
     price_max = intent.get("price_max")
     exclude_ids = set(intent.get("exclude_ids", []))
     keywords = intent.get("keywords", [])
@@ -270,22 +409,20 @@ def search_demo_catalog(intent, *, candidates=None, trend_path=TREND_DATA, limit
     for raw in pool:
         if raw["id"] in exclude_ids:
             continue
-        if theme != "全部" and raw["theme"] != theme:
+        # 第一优先级：严格主题匹配
+        if raw["theme"] != theme:
             continue
+        # 第二优先级：价带过滤
         if price_max is not None and raw["price_yuan"] > price_max:
             continue
         tags = raw.get("tags", ())
         kw_hits = [kw for kw in keywords if kw in tags or kw in raw["title"]]
         trend_score = float((Decimal(str(heat_map.get(raw["theme"], 0.6))) * Decimal("100")).quantize(Decimal("0.1")))
-        reasons = []
-        if theme != "全部":
-            reasons.append(f"主题匹配「{theme}」")
+        reasons = [f"主题匹配「{theme}」"]
         if price_max is not None:
             reasons.append(f"¥{raw['price_yuan']} ≤ ¥{price_max:g}")
         if kw_hits:
             reasons.append(f"适配{'/'.join(kw_hits[:2])}")
-        if not reasons:
-            reasons.append(f"演示货盘 {raw['theme']} 热卖占位款")
         matched.append({
             **raw,
             "match_reason": " · ".join(reasons),
@@ -295,7 +432,6 @@ def search_demo_catalog(intent, *, candidates=None, trend_path=TREND_DATA, limit
             "trend_score": trend_score,
         })
 
-    # 关键词命中优先，价格更低优先（更便宜请求时更直观），再按趋势分排序
     if intent.get("wants_cheaper"):
         matched.sort(key=lambda x: (x["price_yuan"], -x["kw_hits"], -x["trend_score"], x["id"]))
     else:
@@ -444,21 +580,37 @@ def handle_intake_message(text, chat_state, *, existing_tasks=None, now=None):
         state["last_created"] = created_ids
         return state, tasks, reply
 
-    # 搜索 / 重搜
+    if intent.get("unmatched_theme") or not intent.get("theme"):
+        supported = "、".join(SUPPORTED_THEMES)
+        reply = {
+            "role": "assistant",
+            "text": f"没找到对应主题的候选商品（当前演示候选池仅包含：{supported}）。请换一个主题或补充关键词重新搜索，不会用其他主题凑数。",
+            "candidates": [],
+            "ts": ts,
+        }
+        messages.append(reply)
+        state.update({
+            "messages": messages,
+            "theme": None,
+            "price_max": intent["price_max"],
+            "keywords": [],
+            "exclude_ids": [],
+            "last_candidates": [],
+        })
+        return state, tasks, reply
+
     found = search_demo_catalog(intent)
-    criteria = []
-    if intent["theme"] != "全部":
-        criteria.append(f"主题：{intent['theme']}")
+    criteria = [f"主题：{intent['theme']}"]
     if intent["price_max"] is not None:
         criteria.append(f"≤ ¥{intent['price_max']:g}")
     if intent["keywords"]:
         criteria.append(f"场景：{'/'.join(intent['keywords'])}")
-    criteria_str = "，".join(criteria) if criteria else "全部主题"
+    criteria_str = "，".join(criteria)
 
     if found:
-        reply_text = f"按「{criteria_str}」找到 {len(found)} 款候选（演示候选数据）："
+        reply_text = f"按「{criteria_str}」找到 {len(found)} 款同主题候选（演示候选数据）："
     else:
-        reply_text = f"当前演示候选池中暂无符合「{criteria_str}」的其他商品，可放宽预算、换个主题或点「清空重来」。"
+        reply_text = f"主题「{intent['theme']}」下暂无符合「{criteria_str}」的其他商品，可放宽预算或换个主题重搜。"
 
     reply = {
         "role": "assistant",
