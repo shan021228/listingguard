@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { PLATFORMS } from "../data/intake";
-import type { ShopCard } from "../types";
+import { ProductMiniGrid } from "../components/ProductMiniGrid";
+import { ALL_STORES, PLATFORMS } from "../data/intake";
+import type { IntakeTask, ProductItem, ShopCard } from "../types";
 
 interface Props {
   shops: ShopCard[];
+  items?: ProductItem[];
+  intakeTasks?: IntakeTask[];
   focusedId: string | null;
   onFocus: (id: string) => void;
   onToggle: (id: string) => void;
@@ -73,6 +76,8 @@ const INITIAL_VERIFY_STEPS: VerifyStep[] = [
 
 export function ShopsPage({
   shops,
+  items = [],
+  intakeTasks = [],
   focusedId,
   onFocus,
   onToggle,
@@ -93,6 +98,48 @@ export function ShopsPage({
   const [verifying, setVerifying] = useState(false);
   const [verifyFailed, setVerifyFailed] = useState(false);
   const [verifyPassed, setVerifyPassed] = useState(false);
+  const [splitFilter, setSplitFilter] = useState<{ shopId: string; status: "pass" | "block" | "hold" } | null>(null);
+
+  const getStoreItems = (shopId: string, status: "pass" | "block" | "hold"): ProductItem[] => {
+    const out: ProductItem[] = [];
+    // Include session-created intake tasks exported/held/blocked for this store
+    intakeTasks.forEach((t) => {
+      const mappedStatus: "pass" | "block" | "hold" = t.stage === "已导出" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
+      if (mappedStatus === status && t.stores.includes(shopId)) {
+        out.push({
+          id: t.id,
+          group: "intake",
+          expected: mappedStatus,
+          decision: mappedStatus,
+          risk_level: t.risk,
+          stage: "intake",
+          stage_label: t.user_edited ? `${t.stage}·已改` : t.stage,
+          status_label: t.stage,
+          risk_badge: t.risk === "medium" ? "中风险" : "低风险",
+          reason: `${t.title}${t.price_yuan ? ` · ¥${t.price_yuan}` : ""} · ${t.note}`,
+          theme: t.theme,
+          style: t.source,
+          size: "150×200 cm",
+          material: "涤纶",
+          image_file: "DEMO_NY_黑金跨年.jpg",
+        });
+      }
+    });
+    // Include assigned products from main dataset
+    if (status === "pass") {
+      const assignedIds = new Set(assignments.filter((r) => String(r["店铺"]) === shopId).map((r) => String(r["商品编号"])));
+      items.filter((it) => it.decision === "pass" && assignedIds.has(it.id)).forEach((it) => out.push(it));
+    } else {
+      const shopIdx = Math.max(0, shops.findIndex((s) => s.id === shopId));
+      const pool = items.filter((it) => it.decision === status);
+      pool.forEach((it, idx) => {
+        if (ALL_STORES[idx % ALL_STORES.length] === shopId || (shopIdx >= 0 && idx % Math.max(1, shops.length) === shopIdx)) {
+          out.push(it);
+        }
+      });
+    }
+    return out;
+  };
 
   const openWizard = () => {
     setWizStep(1);
@@ -245,10 +292,31 @@ export function ShopsPage({
                 <Spark label="转化" values={s.spark_conv} cls="b" />
                 <Spark label="合规" values={s.spark_compliance} cls="g" />
               </div>
-              <div className="split-grid">
-                <div className="split-box"><b style={{ color: "var(--green)" }}>{s.allocated}</b><span style={{ fontSize: 11, color: "var(--sub)", fontWeight: 700 }}>已上架</span></div>
-                <div className="split-box"><b style={{ color: "var(--red)" }}>{s.blocked_est}</b><span style={{ fontSize: 11, color: "var(--sub)", fontWeight: 700 }}>已拦截</span></div>
-                <div className="split-box"><b style={{ color: "var(--amber)" }}>{s.held_est}</b><span style={{ fontSize: 11, color: "var(--sub)", fontWeight: 700 }}>待人工</span></div>
+              <div className="split-grid" onClick={(e) => e.stopPropagation()}>
+                {([
+                  { key: "pass" as const, val: s.allocated, lbl: "已上架", color: "var(--green)" },
+                  { key: "block" as const, val: s.blocked_est, lbl: "已拦截", color: "var(--red)" },
+                  { key: "hold" as const, val: s.held_est, lbl: "待人工", color: "var(--amber)" },
+                ]).map((b) => {
+                  const isAct = splitFilter?.shopId === s.id && splitFilter?.status === b.key;
+                  return (
+                    <button
+                      key={b.key}
+                      type="button"
+                      className={`split-box${isAct ? " active" : ""}`}
+                      onClick={() => {
+                        onFocus(s.id);
+                        setEditPos(s.position);
+                        setSplitFilter((prev) =>
+                          prev && prev.shopId === s.id && prev.status === b.key ? null : { shopId: s.id, status: b.key }
+                        );
+                      }}
+                    >
+                      <b style={{ color: b.color }}>{b.val}</b>
+                      <span style={{ fontSize: 11, color: "var(--sub)", fontWeight: 700 }}>{b.lbl}</span>
+                    </button>
+                  );
+                })}
               </div>
               <div className="pill-row" style={{ marginTop: 12, justifyContent: "space-between" }} onClick={(e) => e.stopPropagation()}>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
@@ -263,6 +331,16 @@ export function ShopsPage({
           );
         })}
       </div>
+
+      {splitFilter && (
+        <ProductMiniGrid
+          title={`${shops.find((s) => s.id === splitFilter.shopId)?.name ?? splitFilter.shopId} · ${
+            splitFilter.status === "pass" ? "已上架商品" : splitFilter.status === "block" ? "已拦截商品" : "待人工商品"
+          }`}
+          items={getStoreItems(splitFilter.shopId, splitFilter.status)}
+          onClose={() => setSplitFilter(null)}
+        />
+      )}
 
       {active && (
         <div className="home-grid" style={{ marginTop: 18 }}>

@@ -266,7 +266,10 @@ button { cursor: pointer; }
 .spark-bars.b i { background: linear-gradient(180deg, #60a5fa, #6366f1); }
 .spark-bars.g i { background: linear-gradient(180deg, #34d399, #16a34a); }
 .split-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
-.split-box { padding: 7px 4px; border-radius: 10px; background: rgba(255,255,255,.78); border: 1px solid rgba(120,104,178,.08); }
+.split-box { padding: 7px 4px; border-radius: 10px; background: rgba(255,255,255,.78); border: 1.5px solid rgba(120,104,178,.08); }
+button.split-box { width: 100%; cursor: pointer; transition: transform 0.18s var(--ease), border-color 0.18s, box-shadow 0.18s, background 0.18s; }
+button.split-box:hover { transform: translateY(-1px); background: rgba(255,255,255,.95); border-color: rgba(91,91,214,.38); }
+button.split-box.active { border-color: rgba(91,91,214,.78); background: rgba(238,234,255,.92); box-shadow: 0 0 0 2px rgba(91,91,214,.16); }
 .split-box b { display: block; font-family: var(--num); font-size: 17px; }
 .batch-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; margin-bottom: 14px;

@@ -160,6 +160,8 @@ export function App() {
         {active === "shops" && (
           <ShopsPage
             shops={liveShops}
+            items={items}
+            intakeTasks={intakeTasks}
             focusedId={focusedShop}
             onFocus={setFocusedShop}
             onToggle={(id) =>
