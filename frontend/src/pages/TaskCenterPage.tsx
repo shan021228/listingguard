@@ -13,12 +13,6 @@ const COL_LABEL: Record<ColKey, string> = {
   已拦截: "已拦截",
 };
 
-const COLUMNS: Array<{ key: ColKey; color: string }> = [
-  { key: "人工审批", color: "#e8a33d" },
-  { key: "待上架", color: "#129a52" },
-  { key: "已拦截", color: "#e03a2f" },
-];
-
 interface KanbanCard {
   id: string;
   col: ColKey;
@@ -291,21 +285,14 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         </span>
       </div>
 
-      {/* 看板：有已上架款且处于「全部」视图时展示 4 列（含已上架），否则 3 列 */}
+      {/* 四列等宽看板：人工审批 / 待上架 / 已上架 / 已拦截（零状态也常显已上架列） */}
       {(() => {
-        const displayCols =
-          publishedCount > 0 && stageFilter === "全部"
-            ? [
-                { key: "人工审批" as ColKey, color: "#e8a33d" },
-                { key: "待上架" as ColKey, color: "#129a52" },
-                { key: "已上架" as ColKey, color: "#5b5bd6" },
-                { key: "已拦截" as ColKey, color: "#e03a2f" },
-              ]
-            : COLUMNS.map((baseCol) =>
-                baseCol.key === "待上架" && stageFilter === "已上架"
-                  ? { key: "已上架" as ColKey, color: "#5b5bd6" }
-                  : baseCol
-              );
+        const displayCols = [
+          { key: "人工审批" as ColKey, color: "#e8a33d" },
+          { key: "待上架" as ColKey, color: "#129a52" },
+          { key: "已上架" as ColKey, color: "#5b5bd6" },
+          { key: "已拦截" as ColKey, color: "#e03a2f" },
+        ];
         return (
       <div
         className="tc-board-3"
