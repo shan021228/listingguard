@@ -54,6 +54,23 @@ function Spark({ label, values, cls }: { label: string; values: number[]; cls: s
   );
 }
 
+const SHOP_POSITIONS = ["节日主题店", "日常家居店", "派对布置店", "婚礼花艺店", "摄影棚拍店", "季节限定店"];
+
+type VerifyState = "idle" | "running" | "pass" | "fail";
+interface VerifyStep {
+  key: "key" | "connect" | "info" | "sync";
+  label: string;
+  state: VerifyState;
+  detail: string;
+}
+
+const INITIAL_VERIFY_STEPS: VerifyStep[] = [
+  { key: "key", label: "密钥格式校验", state: "idle", detail: "等待开始验证" },
+  { key: "connect", label: "连接平台接口", state: "idle", detail: "等待上一步完成" },
+  { key: "info", label: "读取店铺信息", state: "idle", detail: "等待上一步完成" },
+  { key: "sync", label: "同步商品目录", state: "idle", detail: "等待上一步完成" },
+];
+
 export function ShopsPage({
   shops,
   focusedId,
@@ -70,7 +87,92 @@ export function ShopsPage({
   const [editPos, setEditPos] = useState("");
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizStep, setWizStep] = useState(1);
-  const [draft, setDraft] = useState({ platform: PLATFORMS[0] as string, name: "", position: "", daily_cap: 20 });
+  const [draft, setDraft] = useState({ platform: PLATFORMS[0] as string, name: "", position: "", daily_cap: "20", apiKey: "" });
+  const [step2Errors, setStep2Errors] = useState<{ name?: string; position?: string; daily_cap?: string }>({});
+  const [verifySteps, setVerifySteps] = useState<VerifyStep[]>(INITIAL_VERIFY_STEPS);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyFailed, setVerifyFailed] = useState(false);
+  const [verifyPassed, setVerifyPassed] = useState(false);
+
+  const openWizard = () => {
+    setWizStep(1);
+    setDraft({ platform: PLATFORMS[0] as string, name: "", position: "", daily_cap: "20", apiKey: "" });
+    setStep2Errors({});
+    setVerifySteps(INITIAL_VERIFY_STEPS);
+    setVerifying(false);
+    setVerifyFailed(false);
+    setVerifyPassed(false);
+    setWizardOpen(true);
+  };
+
+  const validateAndGoStep3 = () => {
+    const errs: { name?: string; position?: string; daily_cap?: string } = {};
+    if (!draft.name.trim()) {
+      errs.name = "请填写店铺名称";
+    }
+    if (!draft.position.trim()) {
+      errs.position = "请选择店铺定位";
+    }
+    if (!/^[1-9]\d*$/.test(draft.daily_cap.trim())) {
+      errs.daily_cap = "请输入正整数（如 20）";
+    }
+    setStep2Errors(errs);
+    if (Object.keys(errs).length === 0) {
+      setVerifySteps(INITIAL_VERIFY_STEPS);
+      setVerifyFailed(false);
+      setVerifyPassed(false);
+      setWizStep(3);
+    }
+  };
+
+  const runVerification = async () => {
+    setVerifying(true);
+    setVerifyFailed(false);
+    setVerifyPassed(false);
+    setVerifySteps(INITIAL_VERIFY_STEPS);
+
+    const setStep = (idx: number, state: VerifyState, detail: string) => {
+      setVerifySteps((prev) => prev.map((st, i) => (i === idx ? { ...st, state, detail } : st)));
+    };
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    // 1. 密钥格式校验（真实格式规则）
+    setStep(0, "running", "正在检查密钥长度与字符格式…");
+    await sleep(360);
+    const k = draft.apiKey.trim();
+    const keyValid = /^[A-Za-z0-9_-]{12,}$/.test(k) && /[A-Za-z]/.test(k) && /\d/.test(k);
+    if (!keyValid) {
+      setStep(0, "fail", k ? "密钥格式无效：需至少 12 位且包含字母与数字" : "请先填写授权密钥（如 sk-demo-202601）");
+      setVerifying(false);
+      setVerifyFailed(true);
+      return;
+    }
+    setStep(0, "pass", "密钥格式合法（演示校验）");
+
+    // 2. 连接平台接口
+    setStep(1, "running", `正在连接 ${draft.platform} 授权网关…`);
+    await sleep(420);
+    if (k.toLowerCase().includes("fail") || k.toLowerCase().includes("bad")) {
+      setStep(1, "fail", `${draft.platform} 返回鉴权失败，请检查密钥后重试`);
+      setVerifying(false);
+      setVerifyFailed(true);
+      return;
+    }
+    setStep(1, "pass", `已连通 ${draft.platform} 网关（演示校验）`);
+
+    // 3. 读取店铺信息
+    setStep(2, "running", "正在读取店铺档案与权限…");
+    await sleep(380);
+    setStep(2, "pass", `已读取「${draft.name.trim()}」· ${draft.position}`);
+
+    // 4. 同步商品目录
+    setStep(3, "running", "正在同步初始商品与类目映射…");
+    await sleep(420);
+    setStep(3, "pass", `商品目录就绪，目标 ${draft.daily_cap} 款/天`);
+
+    setVerifying(false);
+    setVerifyPassed(true);
+  };
 
   const active = shops.find((s) => s.id === focusedId) ?? shops[0];
   const toggleSelect = (id: string) =>
@@ -80,7 +182,7 @@ export function ShopsPage({
     <div className="fade-in">
       <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 16 }}>
         <h1 className="page-title" style={{ margin: 0 }}>店铺管理</h1>
-        <button className="btn primary" onClick={() => { setWizStep(1); setWizardOpen(true); }}>
+        <button className="btn primary" onClick={openWizard}>
           ＋ 绑定店铺
         </button>
       </div>
@@ -245,42 +347,156 @@ export function ShopsPage({
               </>
             )}
             {wizStep === 2 && (
-              <div style={{ display: "grid", gap: 12 }}>
-                <input className="text-input rect-input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder={`店铺名称，如：北美${draft.platform}节日店`} />
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                  <input className="text-input rect-input" value={draft.position} onChange={(e) => setDraft({ ...draft, position: e.target.value })} placeholder="店铺定位，如：节日主题店" />
-                  <input className="text-input rect-input" type="number" min={5} max={100} value={draft.daily_cap} onChange={(e) => setDraft({ ...draft, daily_cap: Number(e.target.value) || 20 })} />
+              <div style={{ display: "grid", gap: 13 }}>
+                <div className="field-wrap">
+                  <label className="field-lbl">店铺名称<i>*</i></label>
+                  <input
+                    className={`text-input rect-input${step2Errors.name ? " invalid" : ""}`}
+                    value={draft.name}
+                    onChange={(e) => {
+                      setDraft({ ...draft, name: e.target.value });
+                      if (step2Errors.name) setStep2Errors((prev) => ({ ...prev, name: undefined }));
+                    }}
+                    placeholder={`如：北美${draft.platform}节日店`}
+                    aria-label="店铺名称"
+                  />
+                  {step2Errors.name && <span className="field-err">{step2Errors.name}</span>}
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div className="field-wrap">
+                    <label className="field-lbl">店铺定位<i>*</i></label>
+                    <select
+                      className={`text-input rect-input${step2Errors.position ? " invalid" : ""}`}
+                      value={draft.position}
+                      onChange={(e) => {
+                        setDraft({ ...draft, position: e.target.value });
+                        if (step2Errors.position) setStep2Errors((prev) => ({ ...prev, position: undefined }));
+                      }}
+                      aria-label="店铺定位"
+                    >
+                      <option value="">请选择定位</option>
+                      {SHOP_POSITIONS.map((pos) => (
+                        <option key={pos} value={pos}>{pos}</option>
+                      ))}
+                    </select>
+                    {step2Errors.position && <span className="field-err">{step2Errors.position}</span>}
+                  </div>
+
+                  <div className="field-wrap">
+                    <label className="field-lbl">每日上新数<i>*</i></label>
+                    <input
+                      className={`text-input rect-input${step2Errors.daily_cap ? " invalid" : ""}`}
+                      type="text"
+                      inputMode="numeric"
+                      value={draft.daily_cap}
+                      onChange={(e) => {
+                        setDraft({ ...draft, daily_cap: e.target.value });
+                        if (step2Errors.daily_cap) setStep2Errors((prev) => ({ ...prev, daily_cap: undefined }));
+                      }}
+                      placeholder="正整数，如 20"
+                      aria-label="每日上新数"
+                    />
+                    {step2Errors.daily_cap && <span className="field-err">{step2Errors.daily_cap}</span>}
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
                   <button className="btn ghost" onClick={() => setWizStep(1)}>← 上一步</button>
-                  <button className="btn primary" onClick={() => setWizStep(3)}>下一步 →</button>
+                  <button className="btn primary" onClick={validateAndGoStep3}>下一步 →</button>
                 </div>
               </div>
             )}
             {wizStep === 3 && (
-              <div style={{ display: "grid", gap: 12 }}>
-                <div className="tl-row"><span className="tl-dot green" /><div><b>{draft.platform} 官方授权通道已就绪</b><div style={{ fontSize: 12.5, color: "var(--sub)" }}>密钥通过安全环境管理，不写入代码仓库。</div></div></div>
-                <div className="tl-row"><span className="tl-dot purple" /><div><b>连接校验通过</b><div style={{ fontSize: 12.5, color: "var(--sub)" }}>点击下一步确认完成绑定。</div></div></div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <button className="btn ghost" onClick={() => setWizStep(2)}>← 上一步</button>
-                  <button className="btn primary" onClick={() => setWizStep(4)}>验证通过，下一步 →</button>
+              <div style={{ display: "grid", gap: 13 }}>
+                <div className="field-wrap">
+                  <div className="pill-row" style={{ justifyContent: "space-between" }}>
+                    <label className="field-lbl">{draft.platform} 授权密钥<i>*</i></label>
+                    <span className="badge n" style={{ fontSize: 11 }}>演示校验 · 可用 sk-demo-202601</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input
+                      className={`text-input rect-input${verifyFailed && verifySteps[0].state === "fail" ? " invalid" : ""}`}
+                      type="text"
+                      value={draft.apiKey}
+                      onChange={(e) => {
+                        setDraft({ ...draft, apiKey: e.target.value });
+                        if (verifyPassed || verifyFailed) {
+                          setVerifyPassed(false);
+                          setVerifyFailed(false);
+                          setVerifySteps(INITIAL_VERIFY_STEPS);
+                        }
+                      }}
+                      placeholder="至少 12 位字母与数字，如 sk-demo-202601"
+                      aria-label="授权密钥"
+                      disabled={verifying}
+                    />
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ whiteSpace: "nowrap", padding: "0 18px" }}
+                      disabled={verifying}
+                      onClick={runVerification}
+                    >
+                      {verifying ? "验证中…" : verifyFailed ? "重试验证" : verifyPassed ? "重新验证" : "开始验证"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="verify-list">
+                  {verifySteps.map((st, idx) => (
+                    <div key={st.key} className={`verify-item ${st.state}`}>
+                      <span className="verify-ico">
+                        {st.state === "pass" ? "✓" : st.state === "fail" ? "!" : st.state === "running" ? "…" : idx + 1}
+                      </span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: 13.5 }}>{st.label}</div>
+                        <div style={{ fontSize: 12, color: st.state === "fail" ? "var(--red)" : "var(--sub)", fontWeight: 700, marginTop: 2 }}>
+                          {st.detail}
+                        </div>
+                      </div>
+                      <span className={`badge ${st.state === "pass" ? "g" : st.state === "fail" ? "r" : st.state === "running" ? "b" : "n"}`} style={{ fontSize: 11 }}>
+                        {st.state === "pass" ? "已通过" : st.state === "fail" ? "失败" : st.state === "running" ? "检查中" : "待执行"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 2 }}>
+                  <button className="btn ghost" disabled={verifying} onClick={() => setWizStep(2)}>← 上一步</button>
+                  <button className="btn primary" disabled={!verifyPassed} onClick={() => setWizStep(4)}>
+                    下一步 →
+                  </button>
                 </div>
               </div>
             )}
             {wizStep === 4 && (
               <div style={{ display: "grid", gap: 12 }}>
                 <div className="shop-card focused">
-                  <div style={{ fontWeight: 800, fontSize: 16 }}>{draft.name || `新店（${draft.platform}）`}</div>
+                  <div style={{ fontWeight: 800, fontSize: 16 }}>{draft.name.trim()}</div>
                   <div className="pill-row" style={{ marginTop: 8 }}>
                     <span className="badge b">{draft.platform}</span>
-                    <span className="badge a">{draft.position || "综合主题店"}</span>
-                    <span className="badge g">目标 {draft.daily_cap} 款/天</span>
+                    <span className="badge a">{draft.position}</span>
+                    <span className="badge g">目标 {Number(draft.daily_cap)} 款/天</span>
                     <span className="badge g">已连接</span>
                   </div>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <button className="btn ghost" onClick={() => setWizStep(3)}>← 上一步</button>
-                  <button className="btn primary" onClick={() => { onBindShop(draft); setWizardOpen(false); }}>完成绑定</button>
+                  <button
+                    className="btn primary"
+                    onClick={() => {
+                      onBindShop({
+                        platform: draft.platform,
+                        name: draft.name.trim(),
+                        position: draft.position,
+                        daily_cap: Number(draft.daily_cap),
+                      });
+                      setWizardOpen(false);
+                    }}
+                  >
+                    完成绑定
+                  </button>
                 </div>
               </div>
             )}

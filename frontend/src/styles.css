@@ -299,6 +299,32 @@ button { cursor: pointer; }
 }
 .wiz-step.done { background: var(--green-bg); color: var(--green); }
 .wiz-step.now { background: linear-gradient(120deg, #5b5bd6, #7c5cd6); color: #fff; }
+.field-wrap { display: grid; gap: 5px; }
+.field-lbl { font-size: 12.5px; font-weight: 800; color: var(--sub); }
+.field-lbl i { color: var(--red); font-style: normal; margin-left: 3px; }
+.text-input.invalid {
+  border-color: rgba(224, 58, 47, 0.85) !important;
+  background: rgba(255, 244, 244, 0.9) !important;
+  box-shadow: 0 0 0 3px rgba(224, 58, 47, 0.14) !important;
+}
+.field-err { font-size: 12px; font-weight: 700; color: var(--red); }
+.verify-list { display: grid; gap: 8px; }
+.verify-item {
+  display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-radius: 14px;
+  background: rgba(246, 244, 252, 0.85); border: 1.5px solid var(--line-soft);
+  transition: all 0.25s var(--ease);
+}
+.verify-item.pass { background: var(--green-bg); border-color: rgba(18, 154, 82, 0.35); }
+.verify-item.fail { background: var(--red-bg); border-color: rgba(224, 58, 47, 0.5); }
+.verify-item.running { background: rgba(91, 91, 214, 0.08); border-color: rgba(91, 91, 214, 0.45); }
+.verify-ico {
+  width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; flex: 0 0 24px; background: rgba(90, 100, 160, 0.14); color: var(--sub);
+}
+.verify-item.pass .verify-ico { background: var(--green); color: #fff; }
+.verify-item.fail .verify-ico { background: var(--red); color: #fff; }
+.verify-item.running .verify-ico { background: var(--blue); color: #fff; animation: pulseDot 0.9s infinite; }
+@keyframes pulseDot { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
 
 /* Tables & unified NetEase-style product grid (image top + 3 aligned lines) */
 .data-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
