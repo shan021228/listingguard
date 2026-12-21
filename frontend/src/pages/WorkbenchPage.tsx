@@ -37,6 +37,8 @@ export function WorkbenchPage({
   onJumpFilter,
 }: Props) {
   const [entryMode, setEntryMode] = useState<"find" | "upload">("find");
+  const [searchSource, setSearchSource] = useState<"live" | "demo">("live");
+  const [searching, setSearching] = useState(false);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [chatCtx, setChatCtx] = useState<{ theme: string | null; priceMax: number | null; excludeIds: string[]; lastCandidates: CandidateItem[] }>({
@@ -64,23 +66,92 @@ export function WorkbenchPage({
     );
   };
 
-  const sendQuery = (q: string) => {
+  const sendQuery = async (q: string) => {
     const clean = q.trim();
-    if (!clean) return;
-    const res = extractAndSearch(clean, chatCtx);
+    if (!clean || searching) return;
+    const localRes = extractAndSearch(clean, chatCtx);
+    setInput("");
+    setPickedIds([]);
+
+    if (searchSource === "live") {
+      setSearching(true);
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", text: clean },
+      ]);
+      const themeField = localRes.fields.find(([k]) => k === "主题")?.[1] ?? localRes.theme;
+      const colorField = localRes.fields.find(([k]) => k === "颜色")?.[1] ?? null;
+      try {
+        const resp = await fetch("/api/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: clean,
+            theme: themeField,
+            color: colorField,
+            priceMax: localRes.priceMax,
+          }),
+        });
+        const data = await resp.json();
+        if (data?.mode === "live" && Array.isArray(data.results) && data.results.length > 0) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: "assistant",
+              text: `已通过 Tavily 联网检索 SHEIN 公开页面，找到 ${data.results.length} 款候选（关键词：${data.query}）：`,
+              fields: [...localRes.fields, ["数据源", "SHEIN 联网"]],
+              candidates: data.results,
+            },
+          ]);
+          setChatCtx({
+            theme: localRes.theme,
+            priceMax: localRes.priceMax,
+            excludeIds: [],
+            lastCandidates: data.results,
+          });
+          setSearching(false);
+          return;
+        }
+        // Gracefully fall back to local demo pool with honest reason
+        const note = data?.reason ? `（${data.reason}）` : "";
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: `${localRes.text}${note}`, fields: localRes.fields, candidates: localRes.candidates },
+        ]);
+        setChatCtx({
+          theme: localRes.theme,
+          priceMax: localRes.priceMax,
+          excludeIds: localRes.excludeIds,
+          lastCandidates: localRes.candidates,
+        });
+      } catch {
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: `${localRes.text}（当前环境未连接联网搜索接口，已回退演示候选池。）`, fields: localRes.fields, candidates: localRes.candidates },
+        ]);
+        setChatCtx({
+          theme: localRes.theme,
+          priceMax: localRes.priceMax,
+          excludeIds: localRes.excludeIds,
+          lastCandidates: localRes.candidates,
+        });
+      } finally {
+        setSearching(false);
+      }
+      return;
+    }
+
     setMessages((prev) => [
       ...prev,
       { role: "user", text: clean },
-      { role: "assistant", text: res.text, fields: res.fields, candidates: res.candidates },
+      { role: "assistant", text: localRes.text, fields: localRes.fields, candidates: localRes.candidates },
     ]);
     setChatCtx({
-      theme: res.theme,
-      priceMax: res.priceMax,
-      excludeIds: res.excludeIds,
-      lastCandidates: res.candidates,
+      theme: localRes.theme,
+      priceMax: localRes.priceMax,
+      excludeIds: localRes.excludeIds,
+      lastCandidates: localRes.candidates,
     });
-    setPickedIds([]);
-    setInput("");
   };
 
   const confirmCandidates = (cands: CandidateItem[]) => {
@@ -148,6 +219,12 @@ export function WorkbenchPage({
             <button className={entryMode === "find" ? "active" : ""} onClick={() => setEntryMode("find")}>对话找品</button>
             <button className={entryMode === "upload" ? "active" : ""} onClick={() => setEntryMode("upload")}>上传设计</button>
           </div>
+          {entryMode === "find" && (
+            <div className="seg-toggle" style={{ marginLeft: 0 }}>
+              <button className={searchSource === "live" ? "active" : ""} onClick={() => setSearchSource("live")}>联网搜 SHEIN</button>
+              <button className={searchSource === "demo" ? "active" : ""} onClick={() => setSearchSource("demo")}>演示候选池</button>
+            </div>
+          )}
           {messages.length > 0 && entryMode === "find" && (
             <button className="btn ghost" onClick={() => { setMessages([]); setChatCtx({ theme: null, priceMax: null, excludeIds: [], lastCandidates: [] }); }}>
               清空重来
@@ -190,13 +267,29 @@ export function WorkbenchPage({
                           <div className="cand-grid">
                             {m.candidates.map((c) => {
                               const picked = pickedIds.includes(c.id);
+                              const imgSrc = c.image_url || (c.image_file ? `/demo_images/${c.image_file}` : "/demo_images/E33_新年烟花.jpg");
                               return (
                                 <div key={c.id} className={`cand-card${picked ? " picked" : ""}`}>
-                                  <img src={`/demo_images/${c.image_file}`} alt={c.title} />
-                                  <div style={{ fontWeight: 800, marginTop: 8, fontSize: 14 }}>
-                                    {c.title} <span style={{ fontFamily: "var(--num)", color: "var(--blue)" }}>¥{c.price_yuan}</span>
+                                  <img src={imgSrc} alt={c.title} onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/demo_images/E33_新年烟花.jpg"; }} />
+                                  <div style={{ fontWeight: 800, marginTop: 8, fontSize: 14, display: "flex", alignItems: "baseline", gap: 6, justifyContent: "space-between" }}>
+                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.title}</span>
+                                    <span style={{ fontFamily: "var(--num)", color: "var(--blue)", flex: "0 0 auto" }}>
+                                      {c.price_estimated ? `约¥${c.price_yuan}` : `¥${c.price_yuan}`}
+                                    </span>
                                   </div>
-                                  <div style={{ fontSize: 12, color: "var(--sub)", margin: "4px 0 8px" }}>{c.match_reason}</div>
+                                  <div className="pill-row" style={{ marginTop: 4 }}>
+                                    <span className={`badge ${c.is_live ? "b" : "n"}`} style={{ fontSize: 10.5, padding: "1px 7px" }}>
+                                      {c.source}
+                                    </span>
+                                    {c.url && (
+                                      <a href={c.url} target="_blank" rel="noreferrer" style={{ fontSize: 11.5, fontWeight: 700, color: "var(--blue)", textDecoration: "none" }}>
+                                        查看原页 ↗
+                                      </a>
+                                    )}
+                                  </div>
+                                  <div style={{ fontSize: 12, color: "var(--sub)", margin: "4px 0 8px", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                                    {c.match_reason}
+                                  </div>
                                   <div className="pill-row">
                                     <button className="btn primary" style={{ flex: 1, padding: "7px 12px" }} onClick={() => confirmCandidates([c])}>
                                       是这个
@@ -253,7 +346,9 @@ export function WorkbenchPage({
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="描述你想上新的背景布，如：过年拍照用的红色背景，30元以内"
               />
-              <button type="submit" className="btn primary" style={{ padding: "12px 28px" }}>发送</button>
+              <button type="submit" className="btn primary" style={{ padding: "12px 28px" }} disabled={searching}>
+                {searching ? "检索中…" : "发送"}
+              </button>
             </form>
           </>
         ) : (

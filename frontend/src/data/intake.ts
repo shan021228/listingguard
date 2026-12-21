@@ -4,8 +4,12 @@ export interface CandidateItem {
   theme: string;
   tags: string[];
   price_yuan: number;
+  price_estimated?: boolean;
   image_file: string;
+  image_url?: string;
+  url?: string;
   source: string;
+  is_live?: boolean;
   match_reason?: string;
 }
 
