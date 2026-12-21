@@ -46,6 +46,7 @@ function dwellFor(item: ProductItem, idx: number): string {
 export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdvanceIntake }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
+  const [onlyStuck, setOnlyStuck] = useState(false);
   const [selected, setSelected] = useState<KanbanCard | null>(null);
 
   const cards = useMemo<KanbanCard[]>(() => {
@@ -114,9 +115,10 @@ export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdv
     return cards.filter((c) => {
       if (storeFilter !== "全部店铺" && !c.store.includes(storeFilter) && c.store !== "全部6店") return false;
       if (stageFilter !== "全部" && c.col !== stageFilter) return false;
+      if (onlyStuck && !c.stuck) return false;
       return true;
     });
-  }, [cards, storeFilter, stageFilter]);
+  }, [cards, storeFilter, stageFilter, onlyStuck]);
 
   // 进行中 = counts.held（严格 8，不是 20）；8 + 18 + 24 = 50
   const inProgressCount = counts.held;
@@ -130,27 +132,55 @@ export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdv
     <div className="fade-in">
       <h1 className="page-title">任务中心</h1>
 
-      {/* 顶部紧凑汇总条：进行中 8 / 已导出 18 / 已拦截 24 / 卡住 6（合计 50） */}
+      {/* 顶部紧凑汇总条：可点击筛选（再点取消） */}
       <div className="glass tc-summary-strip">
-        <div className="tc-sum-item">
+        <button
+          type="button"
+          className={`tc-sum-btn${stageFilter === "人工审批" && !onlyStuck ? " active" : ""}`}
+          onClick={() => {
+            setOnlyStuck(false);
+            setStageFilter((p) => (p === "人工审批" && !onlyStuck ? "全部" : "人工审批"));
+          }}
+        >
           <span className="tc-sum-val" style={{ color: "var(--blue)" }}>{inProgressCount}</span>
           <span className="tc-sum-lbl">进行中</span>
-        </div>
+        </button>
         <div className="tc-sum-sep" />
-        <div className="tc-sum-item">
+        <button
+          type="button"
+          className={`tc-sum-btn${stageFilter === "已导出" ? " active" : ""}`}
+          onClick={() => {
+            setOnlyStuck(false);
+            setStageFilter((p) => (p === "已导出" ? "全部" : "已导出"));
+          }}
+        >
           <span className="tc-sum-val" style={{ color: "var(--green)" }}>{counts.exported}</span>
           <span className="tc-sum-lbl">已导出</span>
-        </div>
+        </button>
         <div className="tc-sum-sep" />
-        <div className="tc-sum-item">
+        <button
+          type="button"
+          className={`tc-sum-btn${stageFilter === "已拦截" ? " active" : ""}`}
+          onClick={() => {
+            setOnlyStuck(false);
+            setStageFilter((p) => (p === "已拦截" ? "全部" : "已拦截"));
+          }}
+        >
           <span className="tc-sum-val" style={{ color: "var(--red)" }}>{counts.blocked}</span>
           <span className="tc-sum-lbl">已拦截</span>
-        </div>
+        </button>
         <div className="tc-sum-sep" />
-        <div className="tc-sum-item">
+        <button
+          type="button"
+          className={`tc-sum-btn${onlyStuck ? " active" : ""}`}
+          onClick={() => {
+            setStageFilter("全部");
+            setOnlyStuck((p) => !p);
+          }}
+        >
           <span className="tc-sum-val" style={{ color: "var(--amber)" }}>{stuckCount}</span>
           <span className="tc-sum-lbl">卡住</span>
-        </div>
+        </button>
         <div className="tc-sum-total">
           合计 <b>{inProgressCount + counts.exported + counts.blocked}</b> 款
         </div>
@@ -214,11 +244,19 @@ export function TaskCenterPage({ items, intakeTasks, counts, onGoApproval, onAdv
           const colCards = filtered.filter((c) => c.col === col.key);
           return (
             <div key={col.key} className="tc-col-3">
-              <div className="tc-col-head">
+              <button
+                type="button"
+                className="tc-col-head"
+                style={{ width: "100%", border: 0, background: "transparent", cursor: "pointer" }}
+                onClick={() => {
+                  setOnlyStuck(false);
+                  setStageFilter((p) => (p === col.key ? "全部" : col.key));
+                }}
+              >
                 <i style={{ background: col.color }} />
                 <b>{col.key}</b>
                 <span>{colCards.length}</span>
-              </div>
+              </button>
               <div className="tc-col-body-3">
                 {colCards.length === 0 ? (
                   <div className="tc-empty">当前筛选无任务</div>

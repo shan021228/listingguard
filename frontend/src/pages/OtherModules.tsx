@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ProductMiniGrid } from "../components/ProductMiniGrid";
 import type { BootstrapData, DemoApprovalRecord, IntakeTask, ProductItem } from "../types";
 
 export function LibraryPage({
@@ -226,8 +227,9 @@ export function ApprovalPage({
   );
 }
 
-export function CompliancePage({ data }: { data: BootstrapData["compliance"] }) {
+export function CompliancePage({ data, items }: { data: BootstrapData["compliance"]; items: ProductItem[] }) {
   const [filter, setFilter] = useState<"all" | "block" | "hold">("all");
+  const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const visibleLayers = data.layers.filter((r) => filter === "all" || r.处置 === filter);
   const maxCnt = Math.max(...visibleLayers.map((r) => r.商品数), 1);
 
@@ -237,21 +239,21 @@ export function CompliancePage({ data }: { data: BootstrapData["compliance"] }) 
       <div className="today-metrics" style={{ marginBottom: 16 }}>
         <button
           className={`today-tile-btn${filter === "block" ? " active" : ""}`}
-          onClick={() => setFilter("block")}
+          onClick={() => { setFilter((p) => (p === "block" ? "all" : "block")); setExpandedLayer(null); }}
         >
           <div className="tv" style={{ color: "var(--red)" }}>{data.blocked}</div>
           <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>本轮已拦截</div>
         </button>
         <button
           className={`today-tile-btn${filter === "hold" ? " active" : ""}`}
-          onClick={() => setFilter("hold")}
+          onClick={() => { setFilter((p) => (p === "hold" ? "all" : "hold")); setExpandedLayer(null); }}
         >
           <div className="tv" style={{ color: "var(--amber)" }}>{data.held}</div>
           <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>本轮待处理</div>
         </button>
         <button
           className={`today-tile-btn${filter === "all" ? " active" : ""}`}
-          onClick={() => setFilter("all")}
+          onClick={() => { setFilter("all"); setExpandedLayer(null); }}
         >
           <div className="tv" style={{ color: "var(--blue)" }}>{data.layers.length}</div>
           <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>命中检查层</div>
@@ -265,23 +267,52 @@ export function CompliancePage({ data }: { data: BootstrapData["compliance"] }) 
           <span className="badge b">命中 {visibleLayers.length} 层</span>
         </div>
         <div style={{ display: "grid", gap: 10 }}>
-          {visibleLayers.map((r, i) => (
-            <div key={i} className="todo-row" style={{ display: "grid", gridTemplateColumns: "150px 100px 1fr 54px", alignItems: "center", gap: 12 }}>
-              <b>{r.stage_label}</b>
-              <span className={`badge ${r.处置 === "block" ? "r" : "a"}`} style={{ justifySelf: "start" }}>
-                {r.处置 === "block" ? "已拦截" : "待处理"}
-              </span>
-              <div className="bar-track" style={{ marginTop: 0, height: 8 }}>
-                <i
+          {visibleLayers.map((r) => {
+            const layerKey = `${r.检查层}:${r.处置}`;
+            const isOpen = expandedLayer === layerKey;
+            const matchedItems = items.filter((it) => it.stage === r.检查层 && it.decision === r.处置);
+            return (
+              <div key={layerKey}>
+                <button
+                  type="button"
+                  className="todo-row"
                   style={{
-                    width: `${(100 * r.商品数) / maxCnt}%`,
-                    background: r.处置 === "block" ? "linear-gradient(90deg,#f87171,#dc2626)" : "linear-gradient(90deg,#fbbf24,#d97706)",
+                    width: "100%",
+                    display: "grid",
+                    gridTemplateColumns: "150px 100px 1fr 54px 24px",
+                    alignItems: "center",
+                    gap: 12,
+                    border: isOpen ? "1.5px solid rgba(91,91,214,.65)" : "1px solid rgba(255,255,255,.88)",
+                    background: isOpen ? "rgba(238,234,255,.78)" : "rgba(255,255,255,.68)",
+                    textAlign: "left",
                   }}
-                />
+                  onClick={() => setExpandedLayer((p) => (p === layerKey ? null : layerKey))}
+                >
+                  <b>{r.stage_label}</b>
+                  <span className={`badge ${r.处置 === "block" ? "r" : "a"}`} style={{ justifySelf: "start" }}>
+                    {r.处置 === "block" ? "已拦截" : "待处理"}
+                  </span>
+                  <div className="bar-track" style={{ marginTop: 0, height: 8 }}>
+                    <i
+                      style={{
+                        width: `${(100 * r.商品数) / maxCnt}%`,
+                        background: r.处置 === "block" ? "linear-gradient(90deg,#f87171,#dc2626)" : "linear-gradient(90deg,#fbbf24,#d97706)",
+                      }}
+                    />
+                  </div>
+                  <b style={{ textAlign: "right", fontFamily: "var(--num)" }}>{r.商品数}</b>
+                  <span style={{ color: "var(--sub)", fontSize: 12 }}>{isOpen ? "▾" : "▸"}</span>
+                </button>
+                {isOpen && (
+                  <ProductMiniGrid
+                    title={`${r.stage_label} · ${r.处置 === "block" ? "已拦截" : "待处理"}`}
+                    items={matchedItems}
+                    onClose={() => setExpandedLayer(null)}
+                  />
+                )}
               </div>
-              <b style={{ textAlign: "right", fontFamily: "var(--num)" }}>{r.商品数}</b>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
@@ -308,6 +339,7 @@ export function MonitorPage({ data }: { data: BootstrapData["monitor"] }) {
 }
 
 export function EvaluationPage({ data }: { data: BootstrapData }) {
+  const [groupFilter, setGroupFilter] = useState<string | null>(null);
   return (
     <div className="fade-in">
       <h1 className="page-title">数据评测</h1>
@@ -325,12 +357,24 @@ export function EvaluationPage({ data }: { data: BootstrapData }) {
         <h2 style={{ margin: "0 0 10px", fontSize: 18 }}>分组统计</h2>
         <div className="today-metrics">
           {data.evaluation.groups.map((g) => (
-            <div key={g.group} className="today-tile">
+            <button
+              key={g.group}
+              type="button"
+              className={`today-tile-btn${groupFilter === g.group ? " active" : ""}`}
+              onClick={() => setGroupFilter((p) => (p === g.group ? null : g.group))}
+            >
               <div className="tv" style={{ color: "var(--ink)" }}>{g.correct}/{g.total}</div>
               <div style={{ fontWeight: 700, color: "var(--sub)" }}>{g.group} 组正确数</div>
-            </div>
+            </button>
           ))}
         </div>
+        {groupFilter && (
+          <ProductMiniGrid
+            title={`${groupFilter} 组商品明细`}
+            items={data.products.filter((p) => p.group === groupFilter)}
+            onClose={() => setGroupFilter(null)}
+          />
+        )}
       </div>
     </div>
   );

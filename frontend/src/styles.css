@@ -332,6 +332,17 @@ button { cursor: pointer; }
   padding: 14px 24px; margin-bottom: 12px; border-radius: 20px;
 }
 .tc-sum-item { display: flex; align-items: baseline; gap: 8px; }
+.tc-sum-btn {
+  display: flex; align-items: baseline; gap: 8px; border: 1.5px solid transparent;
+  background: transparent; border-radius: 12px; padding: 6px 12px; cursor: pointer;
+  transition: all 0.2s var(--ease);
+}
+.tc-sum-btn:hover { background: rgba(255, 255, 255, 0.72); }
+.tc-sum-btn.active {
+  background: rgba(238, 234, 255, 0.92);
+  border-color: rgba(91, 91, 214, 0.62);
+  box-shadow: 0 0 0 2px rgba(91, 91, 214, 0.14);
+}
 .tc-sum-val { font-family: var(--num); font-size: 28px; font-weight: 800; line-height: 1; }
 .tc-sum-lbl { font-size: 13.5px; font-weight: 800; color: var(--sub); }
 .tc-sum-sep { width: 1px; height: 22px; background: var(--line-soft); }

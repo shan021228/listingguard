@@ -194,7 +194,7 @@ export function App() {
         {active === "approval" && (
           <ApprovalPage items={items} counts={counts} records={approvalRecords} onApprove={onApprove} onReset={() => setApprovals({})} />
         )}
-        {active === "compliance" && <CompliancePage data={data.compliance} />}
+        {active === "compliance" && <CompliancePage data={data.compliance} items={items} />}
         {active === "monitor" && <MonitorPage data={data.monitor} />}
         {active === "evaluation" && <EvaluationPage data={data} />}
         {active === "history" && <HistoryPage data={data.history} />}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CountUp } from "../components/CountUp";
 import { Donut } from "../components/Donut";
+import { ProductMiniGrid } from "../components/ProductMiniGrid";
 import { ALL_STORES, extractAndSearch, type CandidateItem } from "../data/intake";
 import type { IntakeTask, ModuleId, ProductItem, ShopCard } from "../types";
 
@@ -48,6 +49,8 @@ export function WorkbenchPage({
   const [upSize, setUpSize] = useState("150×200 cm");
   const [upPreview, setUpPreview] = useState<string | null>(null);
   const [upTip, setUpTip] = useState<string | null>(null);
+  const [pipeFilter, setPipeFilter] = useState<string | null>(null);
+  const [todayFilter, setTodayFilter] = useState<"pass" | "block" | "hold" | null>(null);
 
   const total = items.length;
   const doneCount = counts.exported + counts.blocked;
@@ -347,20 +350,51 @@ export function WorkbenchPage({
         </div>
         <div className="pipe-steps">
           {[
-            { cls: "done", icon: "✓", title: "选品", sub: `${total} 款`, tone: "" },
-            { cls: "done", icon: "✓", title: "合规", sub: `拦截 ${counts.blocked}`, tone: "var(--red)" },
-            { cls: "done", icon: "✓", title: "类目", sub: `${total - counts.blocked} 款`, tone: "" },
-            { cls: "done", icon: "✓", title: "定价", sub: `${total - counts.blocked} 款`, tone: "" },
-            { cls: counts.held ? "now" : "done", icon: counts.held ? "5" : "✓", title: "审批", sub: `待人工 ${counts.held}`, tone: "var(--amber)" },
-            { cls: "part", icon: "6", title: "导出", sub: `已上架 ${counts.exported}`, tone: "var(--green)" },
-          ].map((st) => (
-            <div key={st.title}>
-              <div className={`pipe-node ${st.cls}`}>{st.icon}</div>
-              <div style={{ fontWeight: 800, fontSize: 14, marginTop: 8 }}>{st.title}</div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: st.tone || "var(--sub)", marginTop: 2 }}>{st.sub}</div>
-            </div>
-          ))}
+            { key: "选品", cls: "done", icon: "✓", title: "选品", sub: `${total} 款`, tone: "" },
+            { key: "合规", cls: "done", icon: "✓", title: "合规", sub: `拦截 ${counts.blocked}`, tone: "var(--red)" },
+            { key: "类目", cls: "done", icon: "✓", title: "类目", sub: `${total - counts.blocked} 款`, tone: "" },
+            { key: "定价", cls: "done", icon: "✓", title: "定价", sub: `${total - counts.blocked} 款`, tone: "" },
+            { key: "审批", cls: counts.held ? "now" : "done", icon: counts.held ? "5" : "✓", title: "审批", sub: `待人工 ${counts.held}`, tone: "var(--amber)" },
+            { key: "导出", cls: "part", icon: "6", title: "导出", sub: `已上架 ${counts.exported}`, tone: "var(--green)" },
+          ].map((st) => {
+            const active = pipeFilter === st.key;
+            return (
+              <button
+                key={st.key}
+                type="button"
+                onClick={() => setPipeFilter((p) => (p === st.key ? null : st.key))}
+                style={{
+                  background: active ? "rgba(91,91,214,.09)" : "transparent",
+                  border: active ? "1.5px solid rgba(91,91,214,.55)" : "1.5px solid transparent",
+                  borderRadius: 16,
+                  padding: "8px 4px",
+                  transition: "all 0.2s",
+                }}
+              >
+                <div className={`pipe-node ${st.cls}`}>{st.icon}</div>
+                <div style={{ fontWeight: 800, fontSize: 14, marginTop: 8 }}>{st.title}</div>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: st.tone || "var(--sub)", marginTop: 2 }}>{st.sub}</div>
+              </button>
+            );
+          })}
         </div>
+        {pipeFilter && (
+          <ProductMiniGrid
+            title={`流水线 · ${pipeFilter}`}
+            items={
+              pipeFilter === "选品"
+                ? items
+                : pipeFilter === "合规"
+                ? items.filter((i) => i.decision === "block")
+                : pipeFilter === "审批"
+                ? items.filter((i) => i.decision === "hold")
+                : pipeFilter === "导出"
+                ? items.filter((i) => i.decision === "pass")
+                : items.filter((i) => i.decision !== "block")
+            }
+            onClose={() => setPipeFilter(null)}
+          />
+        )}
       </div>
 
       {/* Lower grid: Todo + Today results */}
@@ -401,19 +435,38 @@ export function WorkbenchPage({
         <div className="glass" style={{ padding: 22 }}>
           <h2 style={{ margin: "0 0 14px", fontSize: 18, fontWeight: 800 }}>今日成果</h2>
           <div className="today-metrics">
-            <div className="today-tile">
+            <button
+              type="button"
+              className={`today-tile-btn${todayFilter === "pass" ? " active" : ""}`}
+              onClick={() => setTodayFilter((p) => (p === "pass" ? null : "pass"))}
+            >
               <div className="tv" style={{ color: "var(--green)" }}><CountUp value={counts.exported} /></div>
               <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>已上架</div>
-            </div>
-            <div className="today-tile">
+            </button>
+            <button
+              type="button"
+              className={`today-tile-btn${todayFilter === "block" ? " active" : ""}`}
+              onClick={() => setTodayFilter((p) => (p === "block" ? null : "block"))}
+            >
               <div className="tv" style={{ color: "var(--red)" }}><CountUp value={counts.blocked} /></div>
               <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>拦截侵权</div>
-            </div>
-            <div className="today-tile">
+            </button>
+            <button
+              type="button"
+              className={`today-tile-btn${todayFilter === "hold" ? " active" : ""}`}
+              onClick={() => setTodayFilter((p) => (p === "hold" ? null : "hold"))}
+            >
               <div className="tv" style={{ color: "var(--amber)" }}><CountUp value={counts.held} /></div>
               <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>待人工</div>
-            </div>
+            </button>
           </div>
+          {todayFilter && (
+            <ProductMiniGrid
+              title={`今日成果 · ${todayFilter === "pass" ? "已上架" : todayFilter === "block" ? "拦截侵权" : "待人工"}`}
+              items={items.filter((i) => i.decision === todayFilter)}
+              onClose={() => setTodayFilter(null)}
+            />
+          )}
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginTop: 18, paddingTop: 18, borderTop: "1px solid var(--line-soft)" }}>
             <Donut blocked={counts.blocked} exported={counts.exported} held={counts.held} />
             <div style={{ flex: 1, minWidth: 160, display: "grid", gap: 4 }}>
