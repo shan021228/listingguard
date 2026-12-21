@@ -24,6 +24,10 @@ from dashboard_visuals import (styled_rows, thumbnail_url, donut_chart,
                                bar_chart, compliance_chart, group_accuracy,
                                badge_text, risk_badge, stage_label,
                                format_task_stage)
+from intake_service import (PIPELINE_STAGES, SEASON_WINDOW_SCORES,
+                            advance_intake_task, create_sourcing_tasks,
+                            create_upload_task, intake_stage_badge,
+                            search_candidates)
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "output" / "products.db"
@@ -84,6 +88,146 @@ def effective_items(raw_items):
     if DEMO_READONLY:
         return apply_demo_approvals(raw_items, demo_decisions())
     return raw_items
+
+
+def intake_tasks():
+    st.session_state.setdefault("intake_tasks", [])
+    return st.session_state["intake_tasks"]
+
+
+def _intake_entry_card():
+    """工作台顶部「上新入口」卡：需求找品 / 上传设计（无提示引导文案）。"""
+    tasks = intake_tasks()
+    with st.container(key="intake_card", border=False):
+        head_col, mode_col = st.columns([2.2, 1.3], vertical_alignment="center")
+        with head_col:
+            count_tag = (f'<span class="lg-pill lg-pill-purple">会话任务 {len(tasks)}</span>'
+                         if tasks else '')
+            st.markdown(
+                f'<div class="lg-intake-head">'
+                f'<span class="lg-intake-title">上新入口</span>'
+                f'<div class="lg-intake-tags">'
+                f'<span class="lg-pill lg-pill-gray">选品确认</span>'
+                f'<span class="lg-pill lg-pill-gray">定价确认</span>'
+                f'<span class="lg-pill lg-pill-gray">发布前审批</span>'
+                f'{count_tag}'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+        with mode_col:
+            mode = st.segmented_control(
+                "上新模式",
+                ["需求找品", "上传设计"],
+                default="需求找品",
+                key="intake_mode",
+                label_visibility="collapsed",
+            )
+
+        if mode == "需求找品":
+            c1, c2, c3, c4 = st.columns([1.05, 1.25, 1.5, 0.7], vertical_alignment="bottom")
+            theme = c1.selectbox("主题", ["全部", "万圣节", "圣诞节", "日常", "婚礼花墙"], key="intake_theme")
+            season_window = c2.selectbox("季节窗口", list(SEASON_WINDOW_SCORES.keys()), key="intake_season")
+            price_min, price_max = c3.slider("目标价带（元）", 10, 60, (20, 40), key="intake_price_band")
+            if c4.button("找品", key="intake_search_btn", type="primary", width="stretch"):
+                st.session_state["intake_candidates"] = search_candidates(
+                    theme=theme,
+                    season_window=season_window,
+                    price_min=price_min,
+                    price_max=price_max,
+                )
+            candidates = st.session_state.get("intake_candidates")
+            if candidates is not None:
+                st.markdown(
+                    f'<div class="lg-intake-tags" style="margin:6px 0 8px;">'
+                    f'<span class="lg-pill lg-pill-yellow">占位候选池</span>'
+                    f'<span class="lg-pill lg-pill-gray">候选 {len(candidates)} 款</span>'
+                    f'<span class="lg-pill lg-pill-purple">趋势 40% / 季节 35% / 价带 25%</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+                if candidates:
+                    selected_cands = []
+                    cols = st.columns(3, gap="small")
+                    for idx, cand in enumerate(candidates):
+                        with cols[idx % 3]:
+                            with st.container(key=f"cand_{cand['id']}", border=False):
+                                img = ROOT / "demo_images" / cand["image_file"]
+                                if img.exists():
+                                    st.image(str(img), width="stretch", alt=cand["title"])
+                                st.markdown(f"**{escape(cand['title'])}** · ¥{cand['price_yuan']}")
+                                st.markdown(
+                                    f'<span class="lg-pill lg-pill-purple">评分 {cand["score"]:.1f}</span> '
+                                    f'<span class="lg-pill lg-pill-gray">'
+                                    f'趋 {cand["trend_score"]:.0f} / 季 {cand["season_score"]:.0f} / 价 {cand["price_score"]:.0f}'
+                                    f'</span>',
+                                    unsafe_allow_html=True,
+                                )
+                                if st.checkbox("选择入选", key=f"cand_chk_{cand['id']}"):
+                                    selected_cands.append(cand)
+                    act_l, act_r = st.columns([1.1, 3], vertical_alignment="center")
+                    if act_l.button(
+                        f"确认入选（{len(selected_cands)}）",
+                        key="intake_confirm_btn",
+                        type="primary",
+                        disabled=not selected_cands,
+                        width="stretch",
+                    ):
+                        updated, created_ids = create_sourcing_tasks(
+                            selected_cands, existing_tasks=tasks
+                        )
+                        st.session_state["intake_tasks"] = updated
+                        st.session_state["intake_last_created"] = created_ids
+                        st.rerun()
+                    last_created = st.session_state.get("intake_last_created")
+                    if last_created:
+                        act_r.markdown(
+                            f'<span class="lg-pill lg-pill-green">已创建任务：{"、".join(last_created)}</span>',
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.markdown('<span class="lg-pill lg-pill-gray">当前条件无候选</span>', unsafe_allow_html=True)
+
+        else:
+            left_u, right_u = st.columns([1.1, 1.9], gap="medium")
+            with left_u:
+                uploaded = st.file_uploader(
+                    "设计图",
+                    type=["png", "jpg", "jpeg", "webp"],
+                    key="intake_upload_file",
+                    label_visibility="collapsed",
+                )
+                if uploaded is not None:
+                    st.image(uploaded, width="stretch", alt=uploaded.name)
+            with right_u:
+                mode_tag = (
+                    '<span class="lg-pill lg-pill-yellow">规则闸门演示 · 仅会话内</span>'
+                    if DEMO_READONLY
+                    else '<span class="lg-pill lg-pill-purple">本地真实视觉预检</span>'
+                )
+                st.markdown(mode_tag, unsafe_allow_html=True)
+                u1, u2, u3 = st.columns(3)
+                up_title = u1.text_input("标题", key="intake_up_title", placeholder="如：冬日雪景背景布")
+                up_material = u2.text_input("材质", key="intake_up_material", placeholder="如：涤纶")
+                up_size = u3.text_input("尺寸", key="intake_up_size", placeholder="如：150x210cm")
+                sub_l, sub_r = st.columns([1.1, 2.2], vertical_alignment="center")
+                if sub_l.button("提交上新", key="intake_upload_submit", type="primary", width="stretch"):
+                    updated, new_id = create_upload_task(
+                        title=up_title,
+                        material=up_material,
+                        size=up_size,
+                        filename=uploaded.name if uploaded is not None else "",
+                        readonly=DEMO_READONLY,
+                        existing_tasks=tasks,
+                    )
+                    st.session_state["intake_tasks"] = updated
+                    st.session_state["intake_last_upload"] = new_id
+                    st.rerun()
+                last_up = st.session_state.get("intake_last_upload")
+                if last_up:
+                    sub_r.markdown(
+                        f'<span class="lg-pill lg-pill-green">已入列：{last_up}</span>',
+                        unsafe_allow_html=True,
+                    )
 
 
 def latest_approval(db, product_id):
@@ -148,6 +292,9 @@ def workbench():
             )
             if action.button("数据评测 →", key="workbench_evaluation", type="primary", width="stretch"):
                 st.switch_page(pages["系统"][1])
+
+        # 1.5 上新入口卡（需求找品 / 上传设计）
+        _intake_entry_card()
 
         # 2. 第一区左：处置分布大卡；右：四张小卡 2×2 错落排布（右列下移半卡高）
         left, right = st.columns([1.02, 1.18], gap="large")
@@ -589,6 +736,43 @@ def placeholder(name):
 
 def task_page():
     page_title("上架任务", ":material/checklist:")
+    session_tasks = intake_tasks()
+    if session_tasks:
+        h_l, h_r = st.columns([3, 1], vertical_alignment="center")
+        h_l.subheader(f"上新入口任务（{len(session_tasks)} 条 · 会话内）")
+        if h_r.button("清空会话任务", key="clear_intake_tasks", width="stretch"):
+            st.session_state["intake_tasks"] = []
+            st.session_state.pop("intake_last_created", None)
+            st.session_state.pop("intake_last_upload", None)
+            st.rerun()
+        for task in session_tasks:
+            tid = task["id"]
+            cur_stage = task["current_stage"]
+            can_advance = cur_stage in PIPELINE_STAGES[:-1]
+            with st.container(key=f"intake_task_row_{tid}", border=False):
+                c_info, c_stage, c_node, c_btn = st.columns([3.0, 1.3, 1.1, 0.95], vertical_alignment="center")
+                c_info.markdown(
+                    f"**{escape(tid)}** · {escape(task['title'])} "
+                    f"<span class='lg-pill lg-pill-gray'>{escape(task['source'])}</span>",
+                    unsafe_allow_html=True,
+                )
+                c_info.caption(f"{risk_badge(task['risk'])} · {task['note']} · {task['created_at']}")
+                c_stage.markdown(intake_stage_badge(cur_stage))
+                c_node.markdown(
+                    f"<span class='lg-pill lg-pill-purple'>{escape(task['human_node'])}</span>"
+                    if task["human_node"] != "—" else "—",
+                    unsafe_allow_html=True,
+                )
+                if c_btn.button(
+                    "推进阶段" if can_advance else "已完成",
+                    key=f"advance_intake_{tid}",
+                    disabled=not can_advance,
+                    width="stretch",
+                ):
+                    updated, _changed = advance_intake_task(session_tasks, tid)
+                    st.session_state["intake_tasks"] = updated
+                    st.rerun()
+
     db = connect()
     rows = task_rows(db)
     db.close()
