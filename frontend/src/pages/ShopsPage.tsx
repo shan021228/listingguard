@@ -124,7 +124,7 @@ export function ShopsPage({
           style: t.source,
           size: "150×200 cm",
           material: "涤纶",
-          image_file: "DEMO_NY_黑金跨年.jpg",
+          image_file: t.image_file || "E33_新年烟花.jpg",
         });
       }
     });
@@ -398,7 +398,7 @@ export function ShopsPage({
           <h2 style={{ margin: "0 0 10px", fontSize: 18, fontWeight: 800 }}>已分配商品列表（{assignments.length} 条）</h2>
           <table className="data-table">
             <thead>
-              <tr><th>店铺</th><th>编号</th><th>标题</th><th>价格（分）</th><th>状态</th></tr>
+              <tr><th>店铺</th><th>编号</th><th>标题</th><th>售价</th><th>状态</th></tr>
             </thead>
             <tbody>
               {assignments.slice(0, 12).map((row, idx) => (
@@ -406,7 +406,7 @@ export function ShopsPage({
                   <td>{row["店铺"]}</td>
                   <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>{row["商品编号"]}</td>
                   <td>{row["标题"]}</td>
-                  <td style={{ fontFamily: "var(--num)" }}>{row["价格（分）"]}</td>
+                  <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>¥{(Number(row["价格（分）"]) / 100).toFixed(0)}</td>
                   <td>
                     <span className={`badge ${row["状态"] === "已上架" ? "b" : "g"}`}>
                       {row["状态"] || "待上架"}

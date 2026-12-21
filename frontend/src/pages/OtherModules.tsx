@@ -40,6 +40,8 @@ export function LibraryPage({
   });
   const readyCnt = items.filter((i) => i.decision === "pass" && storePublishStats(i.id, publishEntries).published === 0).length;
   const pubCntTotal = items.filter((i) => i.decision === "pass" && storePublishStats(i.id, publishEntries).published > 0).length;
+  const blockCntTotal = items.filter((i) => i.decision === "block").length;
+  const holdCntTotal = items.filter((i) => i.decision === "hold").length;
 
   return (
     <div className="fade-in">
@@ -55,8 +57,8 @@ export function LibraryPage({
                 : k === "published"
                 ? `已上架 ${pubCntTotal}`
                 : k === "block"
-                ? "已拦截"
-                : "待人工"}
+                ? `已拦截 ${blockCntTotal}`
+                : `待人工 ${holdCntTotal}`}
             </button>
           ))}
           {onRequestPublish && (
@@ -197,24 +199,29 @@ export function ApprovalPage({
   counts,
   records,
   onApprove,
+  onBatchApprove,
   onReset,
 }: {
   items: ProductItem[];
-  counts: { exported: number; blocked: number; held: number };
+  counts: { exported: number; published?: number; blocked: number; held: number };
   records: DemoApprovalRecord[];
   onApprove: (id: string, result: "通过" | "驳回") => void;
+  onBatchApprove?: (ids: string[], result: "通过" | "驳回") => void;
   onReset: () => void;
 }) {
   const [tab, setTab] = useState<"hold" | "pass" | "block">("hold");
-  const held = items.filter((i) => i.decision === "hold");
+  const [stageFilter, setStageFilter] = useState<string>("全部");
+  const heldAll = items.filter((i) => i.decision === "hold");
+  const holdStages = Array.from(new Set(heldAll.map((i) => i.stage_label)));
+  const held = stageFilter === "全部" ? heldAll : heldAll.filter((i) => i.stage_label === stageFilter);
   const exported = items.filter((i) => i.decision === "pass");
   const blocked = items.filter((i) => i.decision === "block");
   const list = tab === "hold" ? held : tab === "pass" ? exported : blocked;
   const tabTitle =
     tab === "hold"
-      ? `待人工审批（${held.length} 款）`
+      ? `待人工审批（${heldAll.length} 款）`
       : tab === "pass"
-      ? `已通过 / 待上架（${exported.length} 款）`
+      ? `已通过 / 待上架与已上架（${exported.length} 款）`
       : `已拦截 · 仅查看（${blocked.length} 款）`;
 
   return (
@@ -250,8 +257,44 @@ export function ApprovalPage({
       <div className="glass" style={{ padding: 20, marginBottom: 16 }}>
         <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
           <h2 style={{ margin: 0, fontSize: 18 }}>{tabTitle}</h2>
-          <span className="badge b">当前显示 {list.length} 款</span>
+          <div className="pill-row">
+            <span className="badge b">当前显示 {list.length} 款</span>
+            {tab === "hold" && held.length > 0 && onBatchApprove && (
+              <button
+                type="button"
+                className="btn primary"
+                style={{ padding: "6px 14px", fontSize: 12.5 }}
+                onClick={() => onBatchApprove(held.map((i) => i.id), "通过")}
+              >
+                批量通过（{held.length} 款）
+              </button>
+            )}
+          </div>
         </div>
+        {tab === "hold" && holdStages.length > 1 && (
+          <div className="pill-row" style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              className={`pick-chip${stageFilter === "全部" ? " active" : ""}`}
+              onClick={() => setStageFilter("全部")}
+            >
+              全部 {heldAll.length}
+            </button>
+            {holdStages.map((st) => {
+              const cnt = heldAll.filter((i) => i.stage_label === st).length;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  className={`pick-chip${stageFilter === st ? " active" : ""}`}
+                  onClick={() => setStageFilter(st)}
+                >
+                  {st} {cnt}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {tab === "hold" ? (
           <div style={{ display: "grid", gap: 8 }}>
             {held.length === 0 ? (

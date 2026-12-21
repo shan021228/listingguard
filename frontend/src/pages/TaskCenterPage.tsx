@@ -234,7 +234,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
           <span className="tc-sum-lbl">卡住</span>
         </button>
         <div className="tc-sum-total">
-          合计 <b>{inProgressCount + counts.exported + counts.blocked}</b> 款
+          合计 <b>{inProgressCount + readyCount + publishedCount + counts.blocked}</b> 款
         </div>
       </div>
 

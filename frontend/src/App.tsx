@@ -37,19 +37,41 @@ export function App() {
       });
   }, []);
 
+  const formatSeasonReason = (reason: string, theme: string): string => {
+    if (!reason || !/距.*仅\s*\d+\s*天/.test(reason)) return reason;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const festivalDate = (month: number, day: number) => {
+      const d = new Date(now.getFullYear(), month - 1, day);
+      if (d < today) d.setFullYear(now.getFullYear() + 1);
+      return Math.ceil((d.getTime() - today.getTime()) / 86400000);
+    };
+    if (reason.includes("圣诞") || theme.includes("圣诞")) {
+      const days = festivalDate(12, 25);
+      return reason.replace(/距圣诞节仅\s*\d+\s*天/, `距圣诞节还有 ${days} 天`);
+    }
+    if (reason.includes("万圣") || theme.includes("万圣")) {
+      const days = festivalDate(10, 31);
+      return reason.replace(/距万圣节仅\s*\d+\s*天/, `距万圣节还有 ${days} 天`);
+    }
+    return reason;
+  };
+
   // 统一数据源：50 款基线 + 会话内新建上新任务（全部计入总数、流水线、商品库、审批中心）
   const items = useMemo<ProductItem[]>(() => {
     if (!data) return [];
     const base = data.products.map((p) => {
       const rec = approvals[p.id];
+      const nextReason = formatSeasonReason(p.reason, p.theme);
       if (rec && p.decision === "hold") {
         return {
           ...p,
+          reason: nextReason,
           decision: rec.result === "通过" ? ("pass" as const) : ("block" as const),
           stage_label: rec.result === "通过" ? "待上架" : p.stage_label,
         };
       }
-      return p;
+      return nextReason !== p.reason ? { ...p, reason: nextReason } : p;
     });
     const added: ProductItem[] = intakeTasks.map((t) => {
       const rec = approvals[t.id];
@@ -82,7 +104,7 @@ export function App() {
         size: "150×200 cm",
         material: "涤纶",
         cost_cents: t.price_yuan ? Math.round((t.price_yuan * 100) / 2.2) : 1200,
-        image_file: "DEMO_NY_黑金跨年.jpg",
+        image_file: t.image_file || "E33_新年烟花.jpg",
         package: { title: t.title },
       };
     });
@@ -171,6 +193,31 @@ export function App() {
               ...t,
               stage: result === "通过" ? "已导出" : "已拦截",
               note: result === "通过" ? "人工审批通过，待确认上架" : "人工审批驳回",
+            }
+          : t
+      )
+    );
+  };
+
+  const onBatchApprove = (ids: string[], result: "通过" | "驳回") => {
+    const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    const eligibleIds = ids.filter((id) => items.find((p) => p.id === id)?.decision === "hold");
+    if (eligibleIds.length === 0) return;
+    setApprovals((prev) => {
+      const next = { ...prev };
+      eligibleIds.forEach((id) => {
+        next[id] = { product_id: id, result, approver: "运营审批人", reason: "批量审批", decided_at: now };
+      });
+      return next;
+    });
+    const idSet = new Set(eligibleIds);
+    setIntakeTasks((prev) =>
+      prev.map((t) =>
+        idSet.has(t.id)
+          ? {
+              ...t,
+              stage: result === "通过" ? "已导出" : "已拦截",
+              note: result === "通过" ? "批量审批通过，待确认上架" : "批量审批驳回",
             }
           : t
       )
@@ -351,7 +398,7 @@ export function App() {
           />
         )}
         {active === "approval" && (
-          <ApprovalPage items={items} counts={counts} records={approvalRecords} onApprove={onApprove} onReset={() => setApprovals({})} />
+          <ApprovalPage items={items} counts={counts} records={approvalRecords} onApprove={onApprove} onBatchApprove={onBatchApprove} onReset={() => setApprovals({})} />
         )}
         {active === "compliance" && <CompliancePage data={data.compliance} items={items} />}
         {active === "settings" && (

@@ -69,6 +69,7 @@ export interface IntakeTask {
   note: string;
   created_at: string;
   price_yuan?: number;
+  image_file?: string;
   auto_approved?: boolean;
   user_edited?: boolean;
 }

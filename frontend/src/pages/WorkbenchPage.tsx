@@ -178,6 +178,7 @@ export function WorkbenchPage({
       note: c.match_reason || "主题匹配通过",
       created_at: now,
       price_yuan: c.price_yuan || undefined,
+      image_file: c.image_file || "E33_新年烟花.jpg",
     };
     // 「是这个」与「勾选」状态互不干扰：不清空 pickedIds
     onCreateTasks([newTask]);
@@ -200,6 +201,7 @@ export function WorkbenchPage({
       note: c.match_reason || "主题匹配通过",
       created_at: now,
       price_yuan: c.price_yuan || undefined,
+      image_file: c.image_file || "E33_新年烟花.jpg",
     }));
     setPickedIds((prev) => prev.filter((id) => !cands.some((c) => c.id === id)));
     onCreateTasks(newTasks);
@@ -585,7 +587,7 @@ export function WorkbenchPage({
 
         <div className="glass" style={{ padding: 22 }}>
           <h2 style={{ margin: "0 0 14px", fontSize: 18, fontWeight: 800 }}>今日成果</h2>
-          <div className="today-metrics">
+          <div className="today-metrics" style={{ gridTemplateColumns: published > 0 ? "repeat(4, 1fr)" : "repeat(3, 1fr)" }}>
             <button
               type="button"
               className={`today-tile-btn${todayFilter === "pass" ? " active" : ""}`}
@@ -594,6 +596,12 @@ export function WorkbenchPage({
               <div className="tv" style={{ color: "var(--green)" }}><CountUp value={counts.exported} /></div>
               <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>待上架</div>
             </button>
+            {published > 0 && (
+              <div className="today-tile" style={{ border: "1.5px solid rgba(91,91,214,.35)", background: "rgba(238,234,255,.55)" }}>
+                <div className="tv" style={{ color: "var(--blue)" }}><CountUp value={published} /></div>
+                <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>已上架</div>
+              </div>
+            )}
             <button
               type="button"
               className={`today-tile-btn${todayFilter === "block" ? " active" : ""}`}
