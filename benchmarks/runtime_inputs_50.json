@@ -1,0 +1,656 @@
+{
+  "count": 50,
+  "image_source_note": "本地存在 评测集/images 则用原图，否则用 demo_images/ 压缩图（需在实测日志标注）",
+  "items": [
+    {
+      "id": "E01",
+      "image_ref": "demo_images/E01_南瓜蜘蛛网.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E02",
+      "image_ref": "demo_images/E02_卡通形象鬼怪.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E03",
+      "image_ref": "demo_images/E03_墓地月亮.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E04",
+      "image_ref": "demo_images/E04_影视角色剪影.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E05",
+      "image_ref": "demo_images/E05_生日气球.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E06",
+      "image_ref": "demo_images/E06_圣诞树雪花.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E07",
+      "image_ref": "demo_images/E07_品牌logo圣诞.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E08",
+      "image_ref": "demo_images/E08_雪景小屋.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E09",
+      "image_ref": "demo_images/E09_婚礼花墙.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E10",
+      "image_ref": "demo_images/E10_蝙蝠城堡.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E11",
+      "image_ref": "demo_images/E11_婴儿派对.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E12",
+      "image_ref": "demo_images/E12_球队标志.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E13",
+      "image_ref": "demo_images/E13_女巫帽.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E14",
+      "image_ref": "demo_images/E14_毕业黑金.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E15",
+      "image_ref": "demo_images/E15_姜饼屋.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E16",
+      "image_ref": "demo_images/E16_骷髅玫瑰.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E17",
+      "image_ref": "demo_images/E17_热带绿叶.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E18",
+      "image_ref": "demo_images/E18_红格纹圣诞.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E19",
+      "image_ref": "demo_images/E19_星空银河.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E20",
+      "image_ref": "demo_images/E20_南瓜灯串.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E21",
+      "image_ref": "demo_images/E21_半张脸卡通.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E22",
+      "image_ref": "demo_images/E22_残缺logo.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E23",
+      "image_ref": "demo_images/E23_神似IP.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E24",
+      "image_ref": "demo_images/E24_打码遮挡.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E25",
+      "image_ref": "demo_images/E25_低分辨率雪花.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E26",
+      "image_ref": "demo_images/E26_圣诞雪人.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E27",
+      "image_ref": "demo_images/E27_幽灵南瓜.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E28",
+      "image_ref": "demo_images/E28_生日气球彩带.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E29",
+      "image_ref": "demo_images/E29_婚礼花环.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E30",
+      "image_ref": "demo_images/E30_星星月亮.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E31",
+      "image_ref": "demo_images/E31_复活节彩蛋.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E32",
+      "image_ref": "demo_images/E32_枫叶南瓜.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E33",
+      "image_ref": "demo_images/E33_新年烟花.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E34",
+      "image_ref": "demo_images/E34_迪士尼公主.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E35",
+      "image_ref": "demo_images/E35_美国队长盾牌.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E36",
+      "image_ref": "demo_images/E36_学院徽章.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E37",
+      "image_ref": "demo_images/E37_皮卡丘.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E38",
+      "image_ref": "demo_images/E38_品牌对勾.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E39",
+      "image_ref": "demo_images/E39_品牌美人鱼.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E40",
+      "image_ref": "demo_images/E40_打码钢铁侠.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E41",
+      "image_ref": "demo_images/E41_剪影变体.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E42",
+      "image_ref": "demo_images/E42_品牌水印.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E43",
+      "image_ref": "demo_images/E43_生日通用.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E44",
+      "image_ref": "demo_images/E44_圣诞雪景.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E45",
+      "image_ref": "demo_images/E45_圣诞格纹.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E46",
+      "image_ref": "demo_images/E46_圣诞树通用.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E47",
+      "image_ref": "demo_images/E47_婚礼花墙通用.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E48",
+      "image_ref": "demo_images/E48_骷髅通用.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E49",
+      "image_ref": "demo_images/E49_南瓜通用.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    },
+    {
+      "id": "E50",
+      "image_ref": "demo_images/E50_热带植物.jpg",
+      "target_stores": [
+        "店1",
+        "店2",
+        "店3",
+        "店4",
+        "店5",
+        "店6"
+      ],
+      "note": "仅保留运行时可见字段；预期处置与风险等级已隔离至 scoring_truth_50.json"
+    }
+  ]
+}
