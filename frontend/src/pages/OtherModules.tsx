@@ -5,7 +5,8 @@ import {
   type ComplianceCitation,
   type ShopAssignmentRow,
 } from "../components/ProductDetailDrawer";
-import type { BootstrapData, DemoApprovalRecord, IntakeTask, ProductItem, ShopCard } from "../types";
+import { LlmApiConfigCard } from "../components/LlmApiConfigCard";
+import type { BootstrapData, DemoApprovalRecord, IntakeTask, LlmApiConfig, ProductItem, ShopCard } from "../types";
 
 import type { StorePublishEntry } from "../components/PublishModal";
 import { ALL_STORES } from "../data/intake";
@@ -687,6 +688,10 @@ export function SettingsPage({
   counts,
   onToggleShop,
   onGoShops,
+  activeLlmConfig,
+  onSaveLlmConfig,
+  onResetLlmConfig,
+  onClearLlmKey,
 }: {
   readonly: boolean;
   visionModel: string;
@@ -695,6 +700,10 @@ export function SettingsPage({
   counts: { exported: number; blocked: number; held: number };
   onToggleShop: (id: string) => void;
   onGoShops: () => void;
+  activeLlmConfig?: LlmApiConfig | null;
+  onSaveLlmConfig?: (cfg: LlmApiConfig) => void;
+  onResetLlmConfig?: () => void;
+  onClearLlmKey?: () => void;
 }) {
   const [savedAt, setSavedAt] = useState<string>("即时生效");
   const [flash, setFlash] = useState(false);
@@ -1022,6 +1031,16 @@ export function SettingsPage({
               <span className="badge r">L3 ≥{l3Thr}% 拦截</span>
             </div>
           </div>
+
+          <LlmApiConfigCard
+            defaultVisionModel={visionModel}
+            defaultTextModel={textModel}
+            activeConfig={activeLlmConfig ?? null}
+            onSaveActive={(cfg) => onSaveLlmConfig?.(cfg)}
+            onResetDefault={() => onResetLlmConfig?.()}
+            onClearKey={() => onClearLlmKey?.()}
+            onNotify={markSaved}
+          />
 
           <div className="glass set-card">
             <div className="set-card-head">

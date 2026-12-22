@@ -885,3 +885,38 @@ input[type="range"].set-range::-webkit-slider-thumb {
   .pm-grid { grid-template-columns: 1fr; }
   .pm-modal { padding: 20px 18px; }
 }
+
+/* ---------- 设置页：大模型 API 配置模块 ---------- */
+.llm-status-strip {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-radius: 14px;
+  background: rgba(246, 244, 252, 0.9); border: 1px solid var(--line-soft);
+}
+.llm-status-strip code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px; background: rgba(91, 91, 214, 0.09); color: var(--blue);
+  padding: 1px 6px; border-radius: 6px;
+}
+.llm-key-row { display: flex; gap: 6px; align-items: center; }
+.llm-key-row .text-input { flex: 1; min-width: 0; }
+.llm-key-btn { padding: 9px 11px; font-size: 12.5px; border-radius: 12px; flex: 0 0 auto; }
+.llm-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.llm-remember {
+  display: flex; align-items: flex-start; gap: 8px;
+  font-size: 12px; color: var(--sub); line-height: 1.5; cursor: pointer;
+  padding: 8px 10px; border-radius: 12px; background: rgba(90, 100, 160, 0.05);
+}
+.llm-remember input { margin-top: 3px; flex: 0 0 auto; }
+.llm-probe-box {
+  display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.85); border: 1px solid var(--line-soft);
+}
+.llm-probe-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+  font-size: 12.5px;
+}
+.llm-probe-msg { width: 100%; font-size: 12px; color: var(--sub); line-height: 1.45; }
+@media (max-width: 640px) {
+  .llm-two-col { grid-template-columns: 1fr; }
+  .llm-key-row { flex-wrap: wrap; }
+}

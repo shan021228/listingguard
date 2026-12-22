@@ -128,12 +128,41 @@ export interface PipelineItemState {
   finalDecision?: Decision;
 }
 
+export type LlmProviderPresetId =
+  | "openai"
+  | "deepseek"
+  | "qwen"
+  | "zhipu"
+  | "moonshot"
+  | "custom";
+
+export interface LlmApiConfig {
+  provider: LlmProviderPresetId;
+  baseUrl: string;
+  apiKey: string;
+  textModel: string;
+  visionModel: string;
+  embeddingModel: string;
+  temperature: number;
+  maxTokens: number;
+  timeoutSec: number;
+  retryCount: number;
+  rememberDevice: boolean;
+  savedAt?: string;
+}
+
 export interface PipelineBatchState {
   batchId: string;
   startedAt: number;
   finishedAt?: number;
   stores: string[];
   items: PipelineItemState[];
+  llmSnapshot?: {
+    source: "custom" | "default";
+    provider?: string;
+    textModel: string;
+    visionModel: string;
+  };
 }
 
 export interface DemoApprovalRecord {

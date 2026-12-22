@@ -7,6 +7,7 @@ import {
   runRealIntakeBatch,
 } from "./components/IntakePipelineModal";
 import { ProductDetailDrawer } from "./components/ProductDetailDrawer";
+import { loadRememberedLlmConfig, LLM_PRESETS } from "./components/LlmApiConfigCard";
 import { ALL_STORES } from "./data/intake";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
@@ -21,6 +22,7 @@ import type {
   BootstrapData,
   DemoApprovalRecord,
   IntakeTask,
+  LlmApiConfig,
   ModuleId,
   PipelineBatchState,
   ProductItem,
@@ -43,6 +45,7 @@ export function App() {
   const [pipelineBatch, setPipelineBatch] = useState<PipelineBatchState | null>(null);
   const [pipelineMinimized, setPipelineMinimized] = useState(false);
   const pipelineCancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
+  const [activeLlmConfig, setActiveLlmConfig] = useState<LlmApiConfig | null>(() => loadRememberedLlmConfig());
   const [inspected, setInspected] = useState<{
     item: ProductItem;
     allowPublish?: boolean;
@@ -307,7 +310,22 @@ export function App() {
               pipelineCancelRef.current.cancelled = true;
               const token = { cancelled: false };
               pipelineCancelRef.current = token;
-              const initial = buildInitialPipelineBatch(ts);
+              const initial: PipelineBatchState = {
+                ...buildInitialPipelineBatch(ts),
+                llmSnapshot: activeLlmConfig
+                  ? {
+                      source: "custom",
+                      provider:
+                        LLM_PRESETS.find((p) => p.id === activeLlmConfig.provider)?.label ?? "自定义",
+                      textModel: activeLlmConfig.textModel,
+                      visionModel: activeLlmConfig.visionModel,
+                    }
+                  : {
+                      source: "default",
+                      textModel: data.text_model,
+                      visionModel: data.vision_model,
+                    },
+              };
               setPipelineBatch(initial);
               setPipelineMinimized(false);
               void runRealIntakeBatch(
@@ -500,6 +518,10 @@ export function App() {
               )
             }
             onGoShops={() => setActive("shops")}
+            activeLlmConfig={activeLlmConfig}
+            onSaveLlmConfig={(cfg) => setActiveLlmConfig(cfg)}
+            onResetLlmConfig={() => setActiveLlmConfig(null)}
+            onClearLlmKey={() => setActiveLlmConfig(null)}
           />
         )}
       </main>
