@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import type { DemoApprovalRecord, IntakeTask, ProductItem } from "../types";
 import type { StorePublishEntry } from "./PublishModal";
 import { ALL_STORES } from "../data/intake";
+import type { SheinPlatformMapping, SheinScenario, SheinStoreProfile } from "../shein/types";
+import { SHEIN_STATUS_LABEL } from "../shein/publishEngine";
 
 export interface ComplianceCitation {
   编号: string;
@@ -28,6 +30,12 @@ interface Props {
   citations?: ComplianceCitation[];
   assignments?: ShopAssignmentRow[];
   publishEntries?: Record<string, StorePublishEntry>;
+  sheinMappings?: Record<string, SheinPlatformMapping>;
+  sheinProfiles?: Record<string, SheinStoreProfile>;
+  onSheinPublish?: (item: ProductItem, storeId: string, scenario: SheinScenario) => void;
+  onSheinResolveConfirm?: (itemId: string, storeId: string) => void;
+  onSheinFixRejected?: (itemId: string, storeId: string) => void;
+  onSheinReplayWebhook?: (itemId: string, storeId: string) => void;
   onClose: () => void;
   onApprove?: (id: string, result: "通过" | "驳回") => void;
   onPromoteSeasonItem?: (id: string) => void;
@@ -210,6 +218,12 @@ export function ProductDetailDrawer({
   citations = [],
   assignments = [],
   publishEntries = {},
+  sheinMappings = {},
+  sheinProfiles = {},
+  onSheinPublish,
+  onSheinResolveConfirm,
+  onSheinFixRejected,
+  onSheinReplayWebhook,
   onClose,
   onApprove,
   onPromoteSeasonItem,
@@ -219,6 +233,8 @@ export function ProductDetailDrawer({
 }: Props) {
   const [imgError, setImgError] = useState(false);
   const [confirmOffSeason, setConfirmOffSeason] = useState(false);
+  const [simStore, setSimStore] = useState<string>(ALL_STORES[0]);
+  const [simScenario, setSimScenario] = useState<SheinScenario>("normal");
 
   useEffect(() => {
     setImgError(false);
@@ -648,7 +664,175 @@ export function ProductDetailDrawer({
             </div>
           </section>
 
-          {/* 8. 操作记录 */}
+          {/* 8. 平台发布（SHEIN 适配层 · 演示模拟） */}
+          <section className="detail-section">
+            <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+              <h3 className="sec-title" style={{ margin: 0 }}>平台发布</h3>
+              <span className="badge n">演示适配层 · 非真实 SHEIN 回执</span>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--sub)", marginBottom: 10, lineHeight: 1.5 }}>
+              注：<b>人工审批通过</b>仅表示进入待上架，不等于<b>平台审核通过</b>。同一商品在不同店铺独立维护发布映射与幂等键。
+            </div>
+
+            {onSheinPublish && item.decision === "pass" && (
+              <div className="pill-row" style={{ gap: 8, marginBottom: 10 }}>
+                <select
+                  className="set-select"
+                  value={simStore}
+                  onChange={(e) => setSimStore(e.target.value)}
+                  aria-label="选择发布店铺"
+                >
+                  {ALL_STORES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}（{sheinProfiles[s]?.site || "SHEIN"}）
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="set-select"
+                  value={simScenario}
+                  onChange={(e) => setSimScenario(e.target.value as SheinScenario)}
+                  aria-label="选择模拟场景"
+                >
+                  <option value="normal">正常发布</option>
+                  <option value="reject_attr">模拟审核驳回</option>
+                  <option value="quota_exceeded">模拟额度不足</option>
+                  <option value="auth_expired">模拟授权过期</option>
+                  <option value="timeout_recover">模拟网络超时</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ padding: "6px 12px", fontSize: 12 }}
+                  onClick={() => onSheinPublish(item, simStore, simScenario)}
+                >
+                  确认上架（模拟）
+                </button>
+              </div>
+            )}
+
+            {(() => {
+              const related = Object.values(sheinMappings).filter(
+                (m) => m.localProductId === item.id
+              );
+              if (related.length === 0) {
+                return (
+                  <div className="alert-box muted">
+                    暂未生成平台发布映射。{item.decision === "pass" ? "可选择目标店铺和演示场景点击「确认上架（模拟）」。" : "需先通过合规与人工审批后才可发起发布。"}
+                  </div>
+                );
+              }
+              return (
+                <div style={{ display: "grid", gap: 10 }}>
+                  {related.map((m) => {
+                    const badgeCls =
+                      m.publishStatus === "published"
+                        ? "g"
+                        : m.publishStatus === "rejected" || m.publishStatus === "failed"
+                        ? "r"
+                        : m.publishStatus === "confirming" || m.publishStatus === "auditing"
+                        ? "a"
+                        : "b";
+                    const steps: Array<{ label: string; state: "done" | "cur" | "err" | "wait" }> = [
+                      {
+                        label: "校验",
+                        state: m.validationIssues.length > 0 ? "err" : "done",
+                      },
+                      {
+                        label: "图片上传",
+                        state: m.failedStep === "upload_image" ? "err" : m.stepLogs.some((l) => l.step === "upload_image" && l.status === "ok") ? "done" : m.publishStatus === "uploading_image" ? "cur" : "wait",
+                      },
+                      {
+                        label: "商品提交",
+                        state: m.failedStep === "submit" ? "err" : m.publishStatus === "confirming" ? "cur" : m.spuId ? "done" : m.publishStatus === "submitting" ? "cur" : "wait",
+                      },
+                      {
+                        label: "平台审核",
+                        state: m.publishStatus === "rejected" ? "err" : m.publishStatus === "published" ? "done" : m.publishStatus === "auditing" ? "cur" : "wait",
+                      },
+                      {
+                        label: "已上架",
+                        state: m.publishStatus === "published" ? "done" : "wait",
+                      },
+                    ];
+                    return (
+                      <div key={m.idempotencyKey} style={{ padding: 10, borderRadius: 12, border: "1px solid var(--line-soft)", background: "rgba(255,255,255,0.9)" }}>
+                        <div className="pill-row" style={{ justifyContent: "space-between", gap: 6, marginBottom: 6 }}>
+                          <b style={{ fontSize: 13 }}>{m.storeId} · {m.site}（{m.currency}）</b>
+                          <span className={`badge ${badgeCls}`}>{SHEIN_STATUS_LABEL[m.publishStatus]}</span>
+                        </div>
+                        <div className="kv-grid" style={{ fontSize: 12 }}>
+                          <div className="kv-item"><span className="kv-k">平台 SPU</span><span className="kv-v">{m.spuId || "未生成"}</span></div>
+                          <div className="kv-item"><span className="kv-k">提交 / 审核时间</span><span className="kv-v">{m.submittedAt || "—"} / {m.auditUpdatedAt || "—"}</span></div>
+                          <div className="kv-item" style={{ gridColumn: "1 / -1" }}><span className="kv-k">幂等键 / 最近请求</span><span className="kv-v" style={{ fontFamily: "ui-monospace, monospace", fontSize: 11 }}>{m.idempotencyKey} · {m.requestId || "—"}</span></div>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4, marginTop: 8 }}>
+                          {steps.map((st) => (
+                            <div
+                              key={st.label}
+                              style={{
+                                textAlign: "center",
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                padding: "4px 2px",
+                                borderRadius: 8,
+                                background: st.state === "done" ? "var(--green-bg)" : st.state === "err" ? "var(--red-bg)" : st.state === "cur" ? "var(--amber-bg)" : "rgba(90,100,160,0.06)",
+                                color: st.state === "done" ? "var(--green)" : st.state === "err" ? "var(--red)" : st.state === "cur" ? "var(--amber)" : "var(--sub)",
+                              }}
+                            >
+                              {st.label}
+                            </div>
+                          ))}
+                        </div>
+                        {m.validationIssues.length > 0 && (
+                          <div className="alert-box warn" style={{ marginTop: 8 }}>
+                            {m.validationIssues.map((vi) => (
+                              <div key={vi.code}>• <b>{vi.field}</b>：{vi.message}（{vi.fixHint}）</div>
+                            ))}
+                          </div>
+                        )}
+                        {m.publishStatus === "rejected" && (
+                          <div className="alert-box warn" style={{ marginTop: 8, background: "var(--red-bg)", color: "var(--red)", borderColor: "rgba(224,58,47,0.35)" }}>
+                            <div><b>驳回分类：</b>{m.rejectCategory} · <b>问题字段：</b>{m.rejectField}</div>
+                            <div>{m.errorMessage}</div>
+                          </div>
+                        )}
+                        {m.publishStatus === "confirming" && (
+                          <div className="alert-box warn" style={{ marginTop: 8 }}>
+                            {m.errorMessage}
+                          </div>
+                        )}
+                        <div className="pill-row" style={{ marginTop: 8, justifyContent: "flex-end", gap: 6 }}>
+                          {m.publishStatus === "rejected" && onSheinFixRejected && (
+                            <button type="button" className="btn primary" style={{ padding: "4px 10px", fontSize: 11.5 }} onClick={() => onSheinFixRejected(item.id, m.storeId)}>
+                              去修复
+                            </button>
+                          )}
+                          {m.publishStatus === "confirming" && onSheinResolveConfirm && (
+                            <button type="button" className="btn primary" style={{ padding: "4px 10px", fontSize: 11.5 }} onClick={() => onSheinResolveConfirm(item.id, m.storeId)}>
+                              查询平台状态
+                            </button>
+                          )}
+                          {m.publishStatus === "failed" && onSheinPublish && (
+                            <button type="button" className="btn primary" style={{ padding: "4px 10px", fontSize: 11.5 }} onClick={() => onSheinPublish(item, m.storeId, "normal")}>
+                              重试当前步骤（已重试 {m.retryCount} 次）
+                            </button>
+                          )}
+                          {m.spuId && onSheinReplayWebhook && (
+                            <button type="button" className="btn ghost" style={{ padding: "4px 10px", fontSize: 11.5 }} onClick={() => onSheinReplayWebhook(item.id, m.storeId)}>
+                              重放 Webhook（幂等测试）
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </section>
+
+          {/* 9. 操作记录 */}
           <section className="detail-section">
             <h3 className="sec-title">操作记录</h3>
             <div>

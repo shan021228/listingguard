@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { ProductMiniGrid } from "../components/ProductMiniGrid";
 import type { StorePublishEntry } from "../components/PublishModal";
+import type { SheinStoreProfile } from "../shein/types";
+import { SHEIN_AUTH_LABEL } from "../shein/publishEngine";
 import { ALL_STORES, PLATFORMS } from "../data/intake";
 import type { IntakeTask, ProductItem, ShopCard } from "../types";
 
@@ -17,6 +19,7 @@ interface Props {
   onUpdatePosition: (id: string, pos: string) => void;
   onBindShop: (draft: { platform: string; name: string; position: string; daily_cap: number }) => void;
   assignments: Array<Record<string, string | number>>;
+  sheinProfiles?: Record<string, SheinStoreProfile>;
   onInspectProduct: (item: ProductItem) => void;
 }
 
@@ -90,6 +93,7 @@ export function ShopsPage({
   onUpdatePosition,
   onBindShop,
   assignments,
+  sheinProfiles = {},
   onInspectProduct,
 }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
@@ -298,6 +302,40 @@ export function ShopsPage({
                 <Spark label="转化" values={s.spark_conv} cls="b" />
                 <Spark label="合规" values={s.spark_compliance} cls="g" />
               </div>
+              {(() => {
+                const sp = sheinProfiles[s.id];
+                if (!sp) return null;
+                const authMeta = SHEIN_AUTH_LABEL[sp.authStatus];
+                return (
+                  <div
+                    style={{
+                      marginBottom: 10,
+                      padding: "8px 10px",
+                      borderRadius: 12,
+                      background: "rgba(246, 244, 252, 0.85)",
+                      border: "1px solid var(--line-soft)",
+                      fontSize: 11.5,
+                      lineHeight: 1.55,
+                      color: "var(--sub)",
+                    }}
+                  >
+                    <div className="pill-row" style={{ gap: 6, marginBottom: 3 }}>
+                      <span className="badge n" style={{ fontSize: 10.5, padding: "1px 7px" }}>演示适配层</span>
+                      <span className={`badge ${authMeta.cls}`} style={{ fontSize: 10.5, padding: "1px 7px" }}>
+                        授权：{authMeta.text}
+                      </span>
+                      <span style={{ fontWeight: 700, color: "var(--ink)" }}>{sp.site} · {sp.currency}</span>
+                    </div>
+                    <div>
+                      今日额度：<b style={{ color: "var(--ink)", fontFamily: "var(--num)" }}>{sp.remainingQuota}/{sp.dailyQuota}</b>
+                      　·　类目：<b>{sp.categoryVersion}</b>
+                    </div>
+                    <div>
+                      属性模板：{sp.attrTemplateVersion}　·　同步：{sp.categorySyncedAt}
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="split-grid" onClick={(e) => e.stopPropagation()}>
                 {([
                   { key: "pass" as const, val: s.allocated, lbl: "已分配", color: "var(--green)" },

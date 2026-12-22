@@ -9,6 +9,14 @@ import {
 import { ProductDetailDrawer } from "./components/ProductDetailDrawer";
 import { loadRememberedLlmConfig, LLM_PRESETS } from "./components/LlmApiConfigCard";
 import { evaluateSeasonWindow } from "./utils/season";
+import type { SheinPlatformMapping, SheinScenario, SheinStoreProfile } from "./shein/types";
+import { INITIAL_STORE_PROFILES, getInitialStoreProfile } from "./shein/mockProvider";
+import {
+  applyWebhookEvent,
+  mappingKey,
+  resolveConfirmingMapping,
+  runSheinPublishSequence,
+} from "./shein/publishEngine";
 import { ALL_STORES } from "./data/intake";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
@@ -48,6 +56,125 @@ export function App() {
   const [pipelineMinimized, setPipelineMinimized] = useState(false);
   const pipelineCancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
   const [activeLlmConfig, setActiveLlmConfig] = useState<LlmApiConfig | null>(() => loadRememberedLlmConfig());
+  const [sheinProfiles] = useState<Record<string, SheinStoreProfile>>(() => ({ ...INITIAL_STORE_PROFILES }));
+  const [sheinMappings, setSheinMappings] = useState<Record<string, SheinPlatformMapping>>({});
+  const processedWebhookIdsRef = useRef<Set<string>>(new Set());
+  const [sheinToast, setSheinToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sheinToast) return;
+    const t = window.setTimeout(() => setSheinToast(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [sheinToast]);
+
+  const handleSheinPublish = (item: ProductItem, storeId: string, scenario: SheinScenario) => {
+    const key = mappingKey(item.id, storeId);
+    const profile = sheinProfiles[storeId] ?? getInitialStoreProfile(storeId);
+    const existing = sheinMappings[key] ?? null;
+    void runSheinPublishSequence({
+      item,
+      profile,
+      existing,
+      scenario,
+      onUpdate: (next) => {
+        setSheinMappings((prev) => ({ ...prev, [key]: next }));
+        if (next.publishStatus === "published") {
+          setPublishEntries((prev) => ({
+            ...prev,
+            [key]: {
+              productId: item.id,
+              store: storeId,
+              title: item.package?.title || item.style || item.id,
+              priceYuan: item.cost_cents ? Number(((item.cost_cents / 100) * 2.2).toFixed(2)) : 26.4,
+              status: "published",
+              receiptId: next.spuId || next.requestId,
+              publishedAt: next.auditUpdatedAt || new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+            },
+          }));
+        }
+      },
+    }).then((finalMap) => {
+      if (finalMap.publishStatus === "published") {
+        setSheinToast(`演示模拟：${item.id} → ${storeId} 平台审核通过（${finalMap.spuId}）`);
+      } else if (finalMap.publishStatus === "rejected") {
+        setSheinToast(`演示模拟：${item.id} 被驳回，已进入待修复（${finalMap.rejectField}）`);
+      } else if (finalMap.publishStatus === "confirming") {
+        setSheinToast(`演示模拟：请求超时，已进入结果确认中，请点击「查询平台状态」`);
+      } else if (finalMap.validationIssues.length > 0) {
+        setSheinToast(`发布前校验未通过（${finalMap.validationIssues.length} 项），未生成平台商品`);
+      }
+    });
+  };
+
+  const handleSheinResolveConfirm = (itemId: string, storeId: string) => {
+    const key = mappingKey(itemId, storeId);
+    const existing = sheinMappings[key];
+    if (!existing) return;
+    void resolveConfirmingMapping(existing).then((next) => {
+      setSheinMappings((prev) => ({ ...prev, [key]: next }));
+      setSheinToast(`演示模拟：查询确认平台已接收并上架（未重复提交）`);
+    });
+  };
+
+  const handleSheinFixRejected = (itemId: string, storeId: string) => {
+    const key = mappingKey(itemId, storeId);
+    const existing = sheinMappings[key];
+    if (!existing) return;
+    setSheinMappings((prev) => ({
+      ...prev,
+      [key]: {
+        ...existing,
+        publishStatus: "unpublished",
+        rejectCategory: null,
+        rejectField: null,
+        rawErrorCode: null,
+        errorMessage: null,
+        failedStep: null,
+        validationIssues: [],
+        stepLogs: [
+          ...existing.stepLogs,
+          {
+            step: "validation",
+            status: "ok",
+            time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+            requestId: `FIX-${itemId}`,
+            message: "已标记修复完成，可重新校验并提交上架。",
+          },
+        ],
+      },
+    }));
+    setSheinToast(`${itemId}（${storeId}）已重置为待重新校验，可点击「确认上架（模拟）」`);
+  };
+
+  const handleSheinReplayWebhook = (itemId: string, storeId: string) => {
+    const key = mappingKey(itemId, storeId);
+    const existing = sheinMappings[key];
+    if (!existing) return;
+    const evtId = `WH-${itemId}-${storeId}-AUDIT`;
+    const res = applyWebhookEvent(
+      existing,
+      {
+        eventId: evtId,
+        eventType: "product.audit_passed",
+        storeId,
+        localProductId: itemId,
+        platformProductId: existing.spuId,
+        status: existing.publishStatus,
+        message: "平台审核状态通知（演示模拟）",
+        timestamp: Date.now(),
+        signature: "sig_demo_verified",
+      },
+      processedWebhookIdsRef.current
+    );
+    if (res.outcome === "applied") {
+      setSheinMappings((prev) => ({ ...prev, [key]: res.mapping }));
+      setSheinToast(`Webhook ${evtId} 已验签处理（再次点击将去重忽略）`);
+    } else if (res.outcome === "ignored_duplicate") {
+      setSheinToast(`Webhook ${evtId} 命中去重规则，已忽略（计数未重复变化）`);
+    } else {
+      setSheinToast(`Webhook 未应用：${res.outcome}`);
+    }
+  };
   const [inspected, setInspected] = useState<{
     item: ProductItem;
     allowPublish?: boolean;
@@ -454,6 +581,7 @@ export function App() {
               setFocusedShop(sid);
             }}
             assignments={liveAssignments}
+            sheinProfiles={sheinProfiles}
             onInspectProduct={(it) => openProductDetail(it)}
           />
         )}
@@ -473,6 +601,7 @@ export function App() {
             counts={counts}
             publishEntries={publishEntries}
             assignments={liveAssignments}
+            sheinMappings={sheinMappings}
             highlightedIds={highlightedTaskIds}
             onClearHighlight={() => setHighlightedTaskIds([])}
             onGoApproval={() => setActive("approval")}
@@ -622,6 +751,12 @@ export function App() {
             citations={data.compliance.citations}
             assignments={liveAssignments}
             publishEntries={publishEntries}
+            sheinMappings={sheinMappings}
+            sheinProfiles={sheinProfiles}
+            onSheinPublish={handleSheinPublish}
+            onSheinResolveConfirm={handleSheinResolveConfirm}
+            onSheinFixRejected={handleSheinFixRejected}
+            onSheinReplayWebhook={handleSheinReplayWebhook}
             zIndex={inspected.zIndex}
             onClose={() => setInspected(null)}
             onPromoteSeasonItem={(id) => {
@@ -662,6 +797,27 @@ export function App() {
           onUpdateEntries={onUpdatePublishEntries}
           onClose={() => setPublishQueue(null)}
         />
+      )}
+      {sheinToast && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            left: "50%",
+            bottom: 24,
+            transform: "translateX(-50%)",
+            zIndex: 200,
+            padding: "10px 18px",
+            borderRadius: 999,
+            background: "rgba(28, 28, 48, 0.92)",
+            color: "#fff",
+            fontSize: 13,
+            fontWeight: 700,
+            boxShadow: "0 12px 32px rgba(28, 28, 48, 0.28)",
+          }}
+        >
+          {sheinToast}
+        </div>
       )}
     </div>
   );

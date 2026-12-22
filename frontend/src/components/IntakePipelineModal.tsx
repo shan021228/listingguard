@@ -601,6 +601,28 @@ export function IntakePipelineModal({
             )}
           </div>
         </div>
+        <div
+          style={{
+            marginTop: 14,
+            padding: "10px 14px",
+            borderRadius: 14,
+            background: "#f6f4fc",
+            border: "1px dashed #d5cdf2",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 12,
+            color: "#5b4bc4",
+            fontWeight: 700,
+          }}
+        >
+          <span className="badge n" style={{ fontSize: 10.5, padding: "1px 7px" }}>后置 · 平台发布阶段（演示适配层）</span>
+          <span>发布校验 → 图片上传 → 商品提交 → 平台审核</span>
+          <span style={{ color: "#667085", fontWeight: 500 }}>
+            （人工审批通过后触发，审核结果通过任务中心回流）
+          </span>
+        </div>
         <div className="pm-note">
           每款商品独立推进，单款被拦截或待人工确认不会阻塞其余商品；全部结束后可一键进入审批中心并高亮本批新增款。
         </div>

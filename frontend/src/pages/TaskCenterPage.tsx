@@ -3,6 +3,7 @@ import { ALL_STORES } from "../data/intake";
 import type { IntakeTask, ProductItem } from "../types";
 
 import type { StorePublishEntry } from "../components/PublishModal";
+import type { SheinPlatformMapping } from "../shein/types";
 
 type ColKey = "人工审批" | "季节待上架" | "待上架" | "已上架" | "已拦截";
 
@@ -43,6 +44,7 @@ interface Props {
   publishedMap?: Record<string, never>;
   publishEntries?: Record<string, StorePublishEntry>;
   assignments?: Array<Record<string, string | number>>;
+  sheinMappings?: Record<string, SheinPlatformMapping>;
   highlightedIds?: string[];
   onClearHighlight?: () => void;
   onGoApproval: () => void;
@@ -61,7 +63,8 @@ function dwellFor(item: ProductItem, idx: number): string {
   return `${20 + (idx % 7) * 5}m`;
 }
 
-export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}, assignments = [], highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop, onInspectProduct }: Props) {
+export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}, assignments = [], sheinMappings = {}, highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop, onInspectProduct }: Props) {
+  const [sheinFilter, setSheinFilter] = useState<"all" | "auditing" | "rejected">("all");
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
@@ -166,14 +169,32 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
     });
   }, [items, intakeTasks, publishEntries, assignments]);
 
+  const auditingIds = useMemo(() => {
+    const s = new Set<string>();
+    Object.values(sheinMappings).forEach((m) => {
+      if (m.publishStatus === "auditing" || m.publishStatus === "confirming") s.add(m.localProductId);
+    });
+    return s;
+  }, [sheinMappings]);
+
+  const rejectedIds = useMemo(() => {
+    const s = new Set<string>();
+    Object.values(sheinMappings).forEach((m) => {
+      if (m.publishStatus === "rejected") s.add(m.localProductId);
+    });
+    return s;
+  }, [sheinMappings]);
+
   const filtered = useMemo(() => {
     return cards.filter((c) => {
       if (storeFilter !== "全部店铺" && !c.store.includes(storeFilter) && c.store !== "全部6店") return false;
       if (stageFilter !== "全部" && c.col !== stageFilter) return false;
       if (onlyStuck && !c.stuck) return false;
+      if (sheinFilter === "auditing" && !auditingIds.has(c.id)) return false;
+      if (sheinFilter === "rejected" && !rejectedIds.has(c.id)) return false;
       return true;
     });
-  }, [cards, storeFilter, stageFilter, onlyStuck]);
+  }, [cards, storeFilter, stageFilter, onlyStuck, sheinFilter, auditingIds, rejectedIds]);
 
   const inProgressCount = counts.held;
   const readyCount = cards.filter((c) => c.col === "待上架").length;
@@ -313,6 +334,23 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
               {st === "全部" ? "全部" : COL_LABEL[st]}
             </button>
           ))}
+        </div>
+
+        <div className="pill-row" style={{ gap: 6 }}>
+          <button
+            type="button"
+            className={`pick-chip${sheinFilter === "auditing" ? " active" : ""}`}
+            onClick={() => setSheinFilter((p) => (p === "auditing" ? "all" : "auditing"))}
+          >
+            平台审核中 {auditingIds.size}
+          </button>
+          <button
+            type="button"
+            className={`pick-chip${sheinFilter === "rejected" ? " active" : ""}`}
+            onClick={() => setSheinFilter((p) => (p === "rejected" ? "all" : "rejected"))}
+          >
+            已驳回待修复 {rejectedIds.size}
+          </button>
         </div>
 
         <span className="tc-count-tag">
