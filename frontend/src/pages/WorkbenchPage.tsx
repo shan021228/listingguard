@@ -61,7 +61,7 @@ export function WorkbenchPage({
   const total = items.length;
   const doneCount = counts.exported + published + counts.blocked;
   const progPct = total ? (100 * doneCount) / total : 0;
-  const heldItems = items.filter((i) => i.decision === "hold");
+  const heldItems = items.filter((i) => i.decision === "hold" && !i.in_season_pool);
   const allocatedTotal = shops.reduce((acc, s) => acc + s.allocated, 0);
 
   const toggleStore = (sid: string) => {

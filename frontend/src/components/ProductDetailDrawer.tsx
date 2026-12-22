@@ -30,6 +30,7 @@ interface Props {
   publishEntries?: Record<string, StorePublishEntry>;
   onClose: () => void;
   onApprove?: (id: string, result: "通过" | "驳回") => void;
+  onPromoteSeasonItem?: (id: string) => void;
   queueInfo?: { index: number; total: number } | null;
   extraFooter?: ReactNode;
   zIndex?: number;
@@ -61,12 +62,15 @@ function hasSizeUnit(sizeStr: string): boolean {
 }
 
 function inferNotGeneratedReason(item: ProductItem): string {
+  if (item.in_season_pool && item.season_assessment) {
+    return `当前不在${item.season_assessment.festival}备货窗口，已暂缓至 ${item.season_assessment.prepWindowLabel}再评估上架；进入备货窗口后再生成 SKU 与上架文案。`;
+  }
   if (item.decision === "block") {
     return `因在「${item.stage_label}」环节被拦截，流程提前终止，未进入商品包生成。`;
   }
   if (item.decision === "hold") {
     if (item.stage === "season_window" || item.stage_label === "季节窗口") {
-      return "因季节窗口不足被挂起待审，需人工确认是否继续后才会生成商品包。";
+      return "因临近目标节日截止时间被挂起待审，需人工确认是否小批量快速上架后再生成商品包。";
     }
     if (item.stage === "size_unit" || item.stage_label === "尺寸单位") {
       return "因尺寸单位缺失被挂起，禁止在缺少单位时猜测换算，补充后再生成。";
@@ -140,11 +144,14 @@ function buildSteps(item: ProductItem, isPublished: boolean): Array<{ name: stri
 }
 
 function getAgentSuggestion(item: ProductItem): string {
+  if (item.season_assessment) {
+    return item.season_assessment.suggestion;
+  }
   if (item.decision === "block") {
     return "高风险拦截项不允许直接放行；建议替换风险图案/元素或核实官方授权证明后重新提审。";
   }
   if (item.stage === "season_window" || item.stage_label === "季节窗口") {
-    return "建议评估履约周期：若无法在节日高峰前到货，建议放弃本季上新或转小批量清仓。";
+    return "当前处于目标节日临近窗口，请人工确认是否小批量快速上架或延至下季备货窗口。";
   }
   if (item.stage === "size_unit" || item.stage_label === "尺寸单位") {
     return "建议退回补充明确尺寸单位（如 cm / inch），确认无误后再生成 SKU 与上架文案。";
@@ -162,6 +169,9 @@ function getAgentSuggestion(item: ProductItem): string {
 }
 
 function statusBadgeMeta(item: ProductItem, isPublished: boolean, publishedCount: number) {
+  if (item.in_season_pool) {
+    return { text: "季节待上架", cls: "b" };
+  }
   if (item.decision === "pass") {
     if (isPublished) return { text: `已通过 / 已上架 ${publishedCount}/6 店`, cls: "g" };
     return { text: "已通过 / 待上架", cls: "g" };
@@ -188,11 +198,13 @@ export function ProductDetailDrawer({
   publishEntries = {},
   onClose,
   onApprove,
+  onPromoteSeasonItem,
   queueInfo,
   extraFooter,
   zIndex,
 }: Props) {
   const [imgError, setImgError] = useState(false);
+  const [confirmOffSeason, setConfirmOffSeason] = useState(false);
 
   useEffect(() => {
     setImgError(false);
@@ -362,7 +374,45 @@ export function ProductDetailDrawer({
             </div>
           </section>
 
-          {/* 2. 流程进度 */}
+          {/* 2. 季节窗口判断（如有） */}
+          {item.season_assessment && (
+            <section className="detail-section">
+              <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+                <h3 className="sec-title" style={{ margin: 0 }}>季节窗口判断</h3>
+                <span className={`badge ${item.season_assessment.tier === "too_far" ? "b" : item.season_assessment.tier === "too_close" ? "a" : "g"}`}>
+                  {item.season_assessment.tier === "too_far"
+                    ? "距节日过远 · 暂缓"
+                    : item.season_assessment.tier === "too_close"
+                    ? "临近截止 · 需人工决策"
+                    : "备货窗口内"}
+                </span>
+              </div>
+              <div className="kv-grid">
+                <div className="kv-item">
+                  <span className="kv-k">目标节日</span>
+                  <b className="kv-v">{item.season_assessment.festival}（{item.season_assessment.month}月{item.season_assessment.day}日）</b>
+                </div>
+                <div className="kv-item">
+                  <span className="kv-k">距离目标节日</span>
+                  <b className="kv-v" style={{ fontFamily: "var(--num)" }}>{item.season_assessment.daysUntil} 天（按今日动态计算）</b>
+                </div>
+                <div className="kv-item">
+                  <span className="kv-k">建议启动时间</span>
+                  <b className="kv-v">{item.season_assessment.prepWindowLabel}</b>
+                </div>
+                <div className="kv-item">
+                  <span className="kv-k">当前归属</span>
+                  <b className="kv-v">{item.in_season_pool ? "季节待上架池" : item.decision === "hold" ? "人工审批" : statusMeta.text}</b>
+                </div>
+                <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                  <span className="kv-k">暂缓 / 窗口说明</span>
+                  <span className="kv-v">{item.season_assessment.detailText}</span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* 3. 流程进度 */}
           <section className="detail-section">
             <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
               <h3 className="sec-title">流程进度</h3>
@@ -606,7 +656,21 @@ export function ProductDetailDrawer({
 
         {/* Sticky Footer */}
         <div className="drawer-foot">
-          {item.decision === "hold" && onApprove ? (
+          {item.in_season_pool ? (
+            <>
+              <span style={{ fontSize: 12.5, color: "var(--sub)", marginRight: "auto" }}>
+                已暂缓至 {item.season_assessment?.prepWindowLabel || "备货窗口"}再评估，不占用人工审批队列
+              </span>
+              {onPromoteSeasonItem && (
+                <button type="button" className="btn ghost" onClick={() => setConfirmOffSeason(true)}>
+                  反季小批量上架
+                </button>
+              )}
+              <button type="button" className="btn primary" onClick={onClose}>
+                知道了
+              </button>
+            </>
+          ) : item.decision === "hold" && onApprove ? (
             <>
               <span style={{ fontSize: 12.5, color: "var(--sub)", marginRight: "auto" }}>
                 审批后将自动切换至下一款待审批商品
@@ -632,6 +696,41 @@ export function ProductDetailDrawer({
           )}
         </div>
       </aside>
+      {confirmOffSeason && (
+        <div className="drawer-scrim" style={{ zIndex: (zIndex ?? 120) + 20 }} onClick={() => setConfirmOffSeason(false)}>
+          <div
+            className="modal"
+            style={{ width: "min(440px, 92vw)" }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="确认反季小批量上架"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 style={{ margin: "0 0 10px", fontSize: 18 }}>确认反季小批量上架</h2>
+            <p style={{ margin: 0, color: "var(--ink)", lineHeight: 1.65, fontSize: 14 }}>
+              当前为反季商品，确认仍要小批量上架吗？
+            </p>
+            <p style={{ margin: "8px 0 0", color: "var(--sub)", lineHeight: 1.55, fontSize: 12.5 }}>
+              确认后，该商品将从「季节待上架池」转入「人工审批」队列，等待进一步审批。
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
+              <button type="button" className="btn ghost" onClick={() => setConfirmOffSeason(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  setConfirmOffSeason(false);
+                  onPromoteSeasonItem?.(item.id);
+                }}
+              >
+                确认转入人工审批
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );

@@ -8,6 +8,7 @@ import {
 } from "./components/IntakePipelineModal";
 import { ProductDetailDrawer } from "./components/ProductDetailDrawer";
 import { loadRememberedLlmConfig, LLM_PRESETS } from "./components/LlmApiConfigCard";
+import { evaluateSeasonWindow } from "./utils/season";
 import { ALL_STORES } from "./data/intake";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
@@ -36,6 +37,7 @@ export function App() {
   const [active, setActive] = useState<ModuleId>("workbench");
   const [libFilter, setLibFilter] = useState<"all" | "pass" | "block" | "hold">("all");
   const [approvals, setApprovals] = useState<Record<string, DemoApprovalRecord>>({});
+  const [offSeasonPromoted, setOffSeasonPromoted] = useState<Record<string, boolean>>({});
   const [intakeTasks, setIntakeTasks] = useState<IntakeTask[]>([]);
   const [highlightedTaskIds, setHighlightedTaskIds] = useState<string[]>([]);
   const [shops, setShops] = useState<ShopCard[]>([]);
@@ -69,45 +71,62 @@ export function App() {
       });
   }, []);
 
-  const formatSeasonReason = (reason: string, theme: string): string => {
-    if (!reason || !/距.*仅\s*\d+\s*天/.test(reason)) return reason;
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const festivalDate = (month: number, day: number) => {
-      const d = new Date(now.getFullYear(), month - 1, day);
-      if (d < today) d.setFullYear(now.getFullYear() + 1);
-      return Math.ceil((d.getTime() - today.getTime()) / 86400000);
-    };
-    if (reason.includes("圣诞") || theme.includes("圣诞")) {
-      const days = festivalDate(12, 25);
-      return reason.replace(/距圣诞节仅\s*\d+\s*天/, `距圣诞节还有 ${days} 天`);
-    }
-    if (reason.includes("万圣") || theme.includes("万圣")) {
-      const days = festivalDate(10, 31);
-      return reason.replace(/距万圣节仅\s*\d+\s*天/, `距万圣节还有 ${days} 天`);
-    }
-    return reason;
-  };
-
   // 统一数据源：50 款基线 + 会话内新建上新任务（全部计入总数、流水线、商品库、审批中心）
   const items = useMemo<ProductItem[]>(() => {
     if (!data) return [];
     const base = data.products.map((p) => {
       const rec = approvals[p.id];
-      const nextReason = formatSeasonReason(p.reason, p.theme);
+      const season = evaluateSeasonWindow(p.theme, p.reason, p.stage);
+      const promoted = Boolean(offSeasonPromoted[p.id]);
       const normStageLabel = p.stage_label === "已导出" ? "待上架" : p.stage_label;
       const normStatusLabel = p.status_label === "已导出" ? "已通过/待上架" : p.status_label;
+
       if (rec && p.decision === "hold") {
         return {
           ...p,
-          reason: nextReason,
+          reason: season ? season.summaryText : p.reason,
           decision: rec.result === "通过" ? ("pass" as const) : ("block" as const),
           stage_label: rec.result === "通过" ? "待上架" : normStageLabel,
           status_label: rec.result === "通过" ? "已通过/待上架" : "已拦截/已驳回",
+          in_season_pool: false,
+          season_assessment: season,
         };
       }
-      return nextReason !== p.reason || normStageLabel !== p.stage_label || normStatusLabel !== p.status_label
-        ? { ...p, reason: nextReason, stage_label: normStageLabel, status_label: normStatusLabel }
+
+      if (p.decision === "hold" && season?.tier === "too_far") {
+        if (promoted) {
+          return {
+            ...p,
+            reason: `运营已确认反季小批量上架 · 待人工审批（目标：${season.festival}，常规备货：${season.prepWindowLabel}）`,
+            stage_label: "季节窗口",
+            status_label: "待审批",
+            in_season_pool: false,
+            season_assessment: season,
+          };
+        }
+        return {
+          ...p,
+          reason: season.summaryText,
+          stage_label: "季节待上架",
+          status_label: "季节待上架",
+          in_season_pool: true,
+          season_assessment: season,
+        };
+      }
+
+      if (p.decision === "hold" && season) {
+        return {
+          ...p,
+          reason: season.summaryText,
+          stage_label: normStageLabel,
+          status_label: normStatusLabel,
+          in_season_pool: false,
+          season_assessment: season,
+        };
+      }
+
+      return normStageLabel !== p.stage_label || normStatusLabel !== p.status_label
+        ? { ...p, stage_label: normStageLabel, status_label: normStatusLabel, season_assessment: season }
         : p;
     });
     const added: ProductItem[] = intakeTasks.map((t) => {
@@ -146,7 +165,7 @@ export function App() {
       };
     });
     return [...added, ...base];
-  }, [data, approvals, intakeTasks]);
+  }, [data, approvals, offSeasonPromoted, intakeTasks]);
 
   const counts = useMemo(() => {
     const passItems = items.filter((i) => i.decision === "pass");
@@ -154,11 +173,13 @@ export function App() {
       ALL_STORES.some((s) => publishEntries[`${it.id}__${s}`]?.status === "published")
     ).length;
     const readyCount = passItems.length - publishedCount;
+    const seasonPoolCount = items.filter((i) => i.in_season_pool).length;
     return {
       exported: readyCount,
       published: publishedCount,
       blocked: items.filter((i) => i.decision === "block").length,
-      held: items.filter((i) => i.decision === "hold").length,
+      held: items.filter((i) => i.decision === "hold" && !i.in_season_pool).length,
+      seasonPool: seasonPoolCount,
     };
   }, [items, publishEntries]);
 
@@ -215,9 +236,14 @@ export function App() {
     return map;
   }, [intakeTasks]);
 
+  const onPromoteSeasonItem = (id: string) => {
+    setOffSeasonPromoted((prev) => ({ ...prev, [id]: true }));
+    setHighlightedTaskIds((prev) => (prev.includes(id) ? prev : [id, ...prev]));
+  };
+
   const onApprove = (id: string, result: "通过" | "驳回") => {
     const target = items.find((p) => p.id === id);
-    if (!target || target.decision !== "hold") return; // 合规红线：高风险拦截款不可放行
+    if (!target || target.decision !== "hold" || target.in_season_pool) return; // 合规红线：高风险拦截款及未确认的季节暂缓款不可直接放行
     setApprovals((prev) => ({
       ...prev,
       [id]: { product_id: id, result, approver: "运营审批人", reason: "", decided_at: new Date().toLocaleTimeString("zh-CN", { hour12: false }) },
@@ -304,7 +330,7 @@ export function App() {
             counts={counts}
             hasDecisions={approvalRecords.length > 0}
             onApprove={onApprove}
-            onResetApprovals={() => setApprovals({})}
+            onResetApprovals={() => { setApprovals({}); setOffSeasonPromoted({}); }}
             onCreateTasks={(ts) => {
               // 不立即跳转审批中心：先在首页打开上新实时流程弹窗，逐项真实状态迁移推进
               pipelineCancelRef.current.cancelled = true;
@@ -446,6 +472,7 @@ export function App() {
             intakeTasks={intakeTasks}
             counts={counts}
             publishEntries={publishEntries}
+            assignments={liveAssignments}
             highlightedIds={highlightedTaskIds}
             onClearHighlight={() => setHighlightedTaskIds([])}
             onGoApproval={() => setActive("approval")}
@@ -483,7 +510,7 @@ export function App() {
             onClearHighlight={() => setHighlightedTaskIds([])}
             onApprove={onApprove}
             onBatchApprove={onBatchApprove}
-            onReset={() => setApprovals({})}
+            onReset={() => { setApprovals({}); setOffSeasonPromoted({}); }}
           />
         )}
         {active === "compliance" && (
@@ -597,8 +624,12 @@ export function App() {
             publishEntries={publishEntries}
             zIndex={inspected.zIndex}
             onClose={() => setInspected(null)}
+            onPromoteSeasonItem={(id) => {
+              onPromoteSeasonItem(id);
+              setInspected(null);
+            }}
             onApprove={
-              liveItem.decision === "hold" && items.some((i) => i.id === liveItem.id)
+              liveItem.decision === "hold" && !liveItem.in_season_pool && items.some((i) => i.id === liveItem.id)
                 ? (id, res) => {
                     onApprove(id, res);
                     setInspected(null);

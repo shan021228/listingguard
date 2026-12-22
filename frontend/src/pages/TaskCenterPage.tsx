@@ -4,10 +4,11 @@ import type { IntakeTask, ProductItem } from "../types";
 
 import type { StorePublishEntry } from "../components/PublishModal";
 
-type ColKey = "人工审批" | "待上架" | "已上架" | "已拦截";
+type ColKey = "人工审批" | "季节待上架" | "待上架" | "已上架" | "已拦截";
 
 const COL_LABEL: Record<ColKey, string> = {
   人工审批: "人工审批",
+  季节待上架: "季节待上架池",
   待上架: "待上架",
   已上架: "已上架",
   已拦截: "已拦截",
@@ -38,9 +39,10 @@ interface KanbanCard {
 interface Props {
   items: ProductItem[];
   intakeTasks: IntakeTask[];
-  counts: { exported: number; blocked: number; held: number };
+  counts: { exported: number; blocked: number; held: number; seasonPool?: number };
   publishedMap?: Record<string, never>;
   publishEntries?: Record<string, StorePublishEntry>;
+  assignments?: Array<Record<string, string | number>>;
   highlightedIds?: string[];
   onClearHighlight?: () => void;
   onGoApproval: () => void;
@@ -59,7 +61,7 @@ function dwellFor(item: ProductItem, idx: number): string {
   return `${20 + (idx % 7) * 5}m`;
 }
 
-export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}, highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop, onInspectProduct }: Props) {
+export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}, assignments = [], highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop, onInspectProduct }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
@@ -81,13 +83,27 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
 
   const cards = useMemo<KanbanCard[]>(() => {
     const intakeMap = new Map(intakeTasks.map((t) => [t.id, t]));
+    const assignedStoreMap = new Map<string, string[]>();
+    assignments.forEach((a) => {
+      const pid = String(a["商品编号"] || "");
+      const s = String(a["店铺"] || "");
+      if (!pid || !s) return;
+      const arr = assignedStoreMap.get(pid) ?? [];
+      if (!arr.includes(s)) arr.push(s);
+      assignedStoreMap.set(pid, arr);
+    });
     return items.map((it, idx) => {
       const intake = intakeMap.get(it.id);
-      const store = intake
+      const assigned = assignedStoreMap.get(it.id);
+      const store = intake?.stores?.length
         ? intake.stores.length === 6
           ? "全部6店"
           : intake.stores.join("、")
-        : ALL_STORES[idx % ALL_STORES.length];
+        : assigned?.length
+        ? assigned.length === 6
+          ? "全部6店"
+          : assigned.join("、")
+        : "未指定店铺";
       const pubCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "published").length;
       const ingCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "publishing").length;
       const failCnt = ALL_STORES.filter((s) => publishEntries[`${it.id}__${s}`]?.status === "failed").length;
@@ -101,6 +117,11 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         col = "已拦截";
         statusText = "已拦截";
         statusCls = "r";
+      } else if (it.in_season_pool) {
+        col = "季节待上架";
+        statusText = it.season_assessment ? `${it.season_assessment.prepWindowLabel}评估` : "暂缓";
+        statusCls = "b";
+        stuck = false;
       } else if (it.decision === "hold") {
         col = "人工审批";
         statusText = "待人工";
@@ -132,7 +153,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         dwell: intake ? "刚刚" : dwellFor(it, idx),
         stuck,
         reason: it.reason || "已通过全部合规检查，待人工确认上架。",
-        isHold: it.decision === "hold",
+        isHold: it.decision === "hold" && !it.in_season_pool,
         isIntake: Boolean(intake),
         intakeId: intake?.id,
         stageLabel: col,
@@ -143,7 +164,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         userEdited: intake?.user_edited,
       };
     });
-  }, [items, intakeTasks, publishEntries]);
+  }, [items, intakeTasks, publishEntries, assignments]);
 
   const filtered = useMemo(() => {
     return cards.filter((c) => {
@@ -160,6 +181,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
   const stuckCount = items.filter(
     (it) =>
       it.decision === "hold" &&
+      !it.in_season_pool &&
       (it.stage === "material_missing" || it.stage === "size_unit" || it.stage === "season_window")
   ).length;
 
@@ -270,7 +292,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         </select>
 
         <div className="seg-toggle" style={{ marginLeft: 0 }}>
-          {(["全部", "人工审批", "待上架", "已上架", "已拦截"] as const).map((st) => (
+          {(["全部", "人工审批", "季节待上架", "待上架", "已上架", "已拦截"] as const).map((st) => (
             <button
               key={st}
               className={stageFilter === st ? "active" : ""}
@@ -283,13 +305,17 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
 
         <span className="tc-count-tag">
           显示 <b>{filtered.length}</b> / {cards.length} 款
+          {typeof counts.seasonPool === "number" && counts.seasonPool > 0 && (
+            <>（含季节待上架池 {counts.seasonPool} 款）</>
+          )}
         </span>
       </div>
 
-      {/* 四列等宽看板：人工审批 / 待上架 / 已上架 / 已拦截（零状态也常显已上架列） */}
+      {/* 五列等宽看板（按阶段独立展示，季节待上架池不与人工审批混排） */}
       {(() => {
         const displayCols = [
           { key: "人工审批" as ColKey, color: "#e8a33d" },
+          { key: "季节待上架" as ColKey, color: "#60a5fa" },
           { key: "待上架" as ColKey, color: "#129a52" },
           { key: "已上架" as ColKey, color: "#5b5bd6" },
           { key: "已拦截" as ColKey, color: "#e03a2f" },

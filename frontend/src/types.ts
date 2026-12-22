@@ -1,3 +1,5 @@
+import type { SeasonAssessment } from "./utils/season";
+
 export type Decision = "pass" | "block" | "hold";
 export type ModuleId =
   | "workbench"
@@ -58,6 +60,8 @@ export interface ProductItem {
   cost_cents?: number;
   image_file: string;
   image_url?: string;
+  in_season_pool?: boolean;
+  season_assessment?: SeasonAssessment | null;
   package?: ProductPackage | null;
 }
 

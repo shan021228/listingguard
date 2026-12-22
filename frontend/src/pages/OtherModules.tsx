@@ -187,7 +187,7 @@ export function ApprovalPage({
   onReset,
 }: {
   items: ProductItem[];
-  counts: { exported: number; published?: number; blocked: number; held: number };
+  counts: { exported: number; published?: number; blocked: number; held: number; seasonPool?: number };
   records: DemoApprovalRecord[];
   intakeTasks?: IntakeTask[];
   citations?: ComplianceCitation[];
@@ -208,7 +208,7 @@ export function ApprovalPage({
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Record<string, HTMLElement | null>>({});
 
-  const heldAll = items.filter((i) => i.decision === "hold");
+  const heldAll = items.filter((i) => i.decision === "hold" && !i.in_season_pool);
   const holdStages = Array.from(new Set(heldAll.map((i) => i.stage_label)));
   const held = stageFilter === "全部" ? heldAll : heldAll.filter((i) => i.stage_label === stageFilter);
   const passed = items.filter((i) => i.decision === "pass");
