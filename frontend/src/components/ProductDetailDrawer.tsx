@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { DemoApprovalRecord, IntakeTask, ProductItem } from "../types";
 import type { StorePublishEntry } from "./PublishModal";
 import { ALL_STORES } from "../data/intake";
@@ -279,7 +280,7 @@ export function ProductDetailDrawer({
 
   const imageSrc = item.image_file ? `/demo_images/${item.image_file}` : "";
 
-  return (
+  return createPortal(
     <div className="drawer-scrim" onClick={onClose} role="presentation">
       <aside
         className="detail-drawer"
@@ -615,6 +616,7 @@ export function ProductDetailDrawer({
           )}
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body
   );
 }
