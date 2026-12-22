@@ -241,6 +241,18 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         <div className="tc-sum-sep" />
         <button
           type="button"
+          className={`tc-sum-btn${stageFilter === "季节待上架" ? " active" : ""}`}
+          onClick={() => {
+            setOnlyStuck(false);
+            setStageFilter((p) => (p === "季节待上架" ? "全部" : "季节待上架"));
+          }}
+        >
+          <span className="tc-sum-val" style={{ color: "#2563eb" }}>{counts.seasonPool ?? 0}</span>
+          <span className="tc-sum-lbl">季节待上架池</span>
+        </button>
+        <div className="tc-sum-sep" />
+        <button
+          type="button"
           className={`tc-sum-btn${onlyStuck ? " active" : ""}`}
           onClick={() => {
             setStageFilter("全部");
@@ -251,7 +263,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
           <span className="tc-sum-lbl">卡住</span>
         </button>
         <div className="tc-sum-total">
-          合计 <b>{inProgressCount + readyCount + publishedCount + counts.blocked}</b> 款
+          合计 <b>{inProgressCount + readyCount + publishedCount + counts.blocked + (counts.seasonPool ?? 0)}</b> 款
         </div>
       </div>
 

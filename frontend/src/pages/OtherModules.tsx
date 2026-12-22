@@ -37,25 +37,28 @@ export function LibraryPage({
   onRequestPublish?: (items: ProductItem[]) => void;
   onInspectProduct: (item: ProductItem, opts?: { allowPublish?: boolean }) => void;
 }) {
-  const [filter, setFilter] = useState<"all" | "pass" | "published" | "block" | "hold">(initialFilter);
+  const [filter, setFilter] = useState<"all" | "pass" | "published" | "block" | "hold" | "season">(initialFilter);
   const visible = items.filter((i) => {
     if (filter === "all") return true;
+    if (filter === "season") return Boolean(i.in_season_pool);
     const pubCnt = storePublishStats(i.id, publishEntries).published;
     if (filter === "published") return i.decision === "pass" && pubCnt > 0;
     if (filter === "pass") return i.decision === "pass" && pubCnt === 0;
+    if (filter === "hold") return i.decision === "hold" && !i.in_season_pool;
     return i.decision === filter;
   });
   const readyCnt = items.filter((i) => i.decision === "pass" && storePublishStats(i.id, publishEntries).published === 0).length;
   const pubCntTotal = items.filter((i) => i.decision === "pass" && storePublishStats(i.id, publishEntries).published > 0).length;
   const blockCntTotal = items.filter((i) => i.decision === "block").length;
-  const holdCntTotal = items.filter((i) => i.decision === "hold").length;
+  const holdCntTotal = items.filter((i) => i.decision === "hold" && !i.in_season_pool).length;
+  const seasonCntTotal = items.filter((i) => Boolean(i.in_season_pool)).length;
 
   return (
     <div className="fade-in">
       <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 16 }}>
         <h1 className="page-title" style={{ margin: 0 }}>商品库</h1>
         <div className="pill-row">
-          {(["all", "pass", "published", "block", "hold"] as const).map((k) => (
+          {(["all", "pass", "published", "block", "hold", "season"] as const).map((k) => (
             <button key={k} className={`pick-chip${filter === k ? " active" : ""}`} onClick={() => setFilter(k)}>
               {k === "all"
                 ? `全部 ${items.length}`
@@ -65,7 +68,9 @@ export function LibraryPage({
                 ? `已上架 ${pubCntTotal}`
                 : k === "block"
                 ? `已拦截 ${blockCntTotal}`
-                : `待人工 ${holdCntTotal}`}
+                : k === "hold"
+                ? `待人工 ${holdCntTotal}`
+                : `季节待上架 ${seasonCntTotal}`}
             </button>
           ))}
           {onRequestPublish && (
@@ -104,8 +109,8 @@ export function LibraryPage({
             <div className="pc-meta">
               <div className="pc-line1">
                 <b>{it.id}</b>
-                <span className={`badge ${it.decision === "pass" ? (st.failed > 0 ? "r" : st.publishing > 0 ? "b" : "g") : it.decision === "block" ? "r" : "a"}`} style={{ fontSize: 11, padding: "2px 9px" }}>
-                  {it.decision === "pass" ? passBadge : it.decision === "block" ? "已拦截" : "待人工"}
+                <span className={`badge ${it.in_season_pool ? "b" : it.decision === "pass" ? (st.failed > 0 ? "r" : st.publishing > 0 ? "b" : "g") : it.decision === "block" ? "r" : "a"}`} style={{ fontSize: 11, padding: "2px 9px" }}>
+                  {it.in_season_pool ? "季节待上架" : it.decision === "pass" ? passBadge : it.decision === "block" ? "已拦截" : "待人工"}
                 </span>
               </div>
               <div className="pc-line2">{it.theme || "通用"} · {it.style || "常规"}</div>

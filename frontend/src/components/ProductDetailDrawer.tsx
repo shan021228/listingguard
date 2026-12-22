@@ -130,6 +130,20 @@ function buildSteps(item: ProductItem, isPublished: boolean): Array<{ name: stri
     ];
   }
 
+  if (item.in_season_pool) {
+    const prepLabel = item.season_assessment?.prepWindowLabel || "备货窗口";
+    return [
+      { name: "选品", status: "done", note: "已完成" },
+      { name: "合规", status: "current", note: `暂缓至 ${prepLabel}` },
+      { name: "类目", status: "pending", note: "待窗口启动" },
+      { name: "SKU", status: "pending", note: "待窗口启动" },
+      { name: "定价", status: "pending", note: "待窗口启动" },
+      { name: "文案", status: "pending", note: "待窗口启动" },
+      { name: "审批", status: "pending", note: "未入人工队列" },
+      { name: "待上架", status: "pending", note: "季节待上架池" },
+    ];
+  }
+
   // hold
   return [
     { name: "选品", status: "done", note: "已完成" },

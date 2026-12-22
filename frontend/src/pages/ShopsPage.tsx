@@ -135,13 +135,10 @@ export function ShopsPage({
       const assignedIds = new Set(assignments.filter((r) => String(r["店铺"]) === shopId).map((r) => String(r["商品编号"])));
       items.filter((it) => it.decision === "pass" && assignedIds.has(it.id)).forEach((it) => out.push(it));
     } else {
-      const shopIdx = Math.max(0, shops.findIndex((s) => s.id === shopId));
-      const pool = items.filter((it) => it.decision === status);
-      pool.forEach((it, idx) => {
-        if (ALL_STORES[idx % ALL_STORES.length] === shopId || (shopIdx >= 0 && idx % Math.max(1, shops.length) === shopIdx)) {
-          out.push(it);
-        }
-      });
+      const assignedIds = new Set(assignments.filter((r) => String(r["店铺"]) === shopId).map((r) => String(r["商品编号"])));
+      items
+        .filter((it) => it.decision === status && !it.in_season_pool && assignedIds.has(it.id))
+        .forEach((it) => out.push(it));
     }
     return out;
   };
