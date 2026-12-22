@@ -235,7 +235,7 @@ export function WorkbenchPage({
       </h1>
       <div className="pill-row">
         <span className="badge b">{shops.length} 个店铺</span>
-        <span className="badge g">选品 → 合规 → 类目 → 定价 → 审批 → 导出</span>
+        <span className="badge g">选品 → 合规 → 类目 → SKU → 定价 → 文案 → 审批 → 待上架 → 人工确认后自动上架</span>
       </div>
 
       {/* Enlarged conversational intake */}
