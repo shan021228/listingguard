@@ -57,6 +57,7 @@ export interface ProductItem {
   material: string;
   cost_cents?: number;
   image_file: string;
+  image_url?: string;
   package?: ProductPackage | null;
 }
 

@@ -48,6 +48,7 @@ interface Props {
   onAdvanceIntake: (id: string) => void;
   onUpdateIntake?: (id: string, patch: Partial<Pick<IntakeTask, "title" | "price_yuan" | "stores" | "stage">>) => void;
   onOpenShop?: (shopId: string) => void;
+  onInspectProduct: (item: ProductItem, opts?: { allowPublish?: boolean }) => void;
 }
 
 function dwellFor(item: ProductItem, idx: number): string {
@@ -58,7 +59,7 @@ function dwellFor(item: ProductItem, idx: number): string {
   return `${20 + (idx % 7) * 5}m`;
 }
 
-export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}, highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop }: Props) {
+export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}, highlightedIds = [], onClearHighlight, onGoApproval, onRequestPublish, onUpdateIntake, onOpenShop, onInspectProduct }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
@@ -344,8 +345,13 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
                     return (
                     <button
                       key={card.id}
+                      type="button"
                       className={`tc-card-3${card.stuck ? " stuck" : ""}${isNew ? " new-hl" : ""}`}
-                      onClick={() => { openCard(card); if (isNew && onClearHighlight) onClearHighlight(); }}
+                      onClick={() => {
+                        if (origItem) onInspectProduct(origItem, { allowPublish: true });
+                        else openCard(card);
+                        if (isNew && onClearHighlight) onClearHighlight();
+                      }}
                     >
                       <div className="tc-card-3-top">
                         <img src={`/demo_images/${card.image_file}`} alt={card.id} />
@@ -364,20 +370,36 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
                           </div>
                           <div className="tc-card-row" style={{ marginTop: 4 }}>
                             <span className="tc-dwell">{pubCnt > 0 ? "会话内记录" : `停留 ${card.dwell}`}</span>
-                            {canPublish && origItem && (
-                              <span
-                                role="button"
-                                tabIndex={0}
-                                className="btn primary"
-                                style={{ padding: "3px 10px", fontSize: 11.5, borderRadius: 99 }}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onRequestPublish!([origItem]);
-                                }}
-                              >
-                                {pubCnt > 0 ? "上架他店" : "自动上架"}
-                              </span>
-                            )}
+                            <div className="pill-row" style={{ gap: 4 }}>
+                              {card.isIntake && (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  className="btn ghost"
+                                  style={{ padding: "3px 9px", fontSize: 11.5, borderRadius: 99 }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openCard(card);
+                                  }}
+                                >
+                                  编辑
+                                </span>
+                              )}
+                              {canPublish && origItem && (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  className="btn primary"
+                                  style={{ padding: "3px 10px", fontSize: 11.5, borderRadius: 99 }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onRequestPublish!([origItem]);
+                                  }}
+                                >
+                                  {pubCnt > 0 ? "上架他店" : "自动上架"}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>

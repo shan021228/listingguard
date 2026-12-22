@@ -6,6 +6,7 @@ import {
   buildInitialPipelineBatch,
   runRealIntakeBatch,
 } from "./components/IntakePipelineModal";
+import { ProductDetailDrawer } from "./components/ProductDetailDrawer";
 import { ALL_STORES } from "./data/intake";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
@@ -42,6 +43,18 @@ export function App() {
   const [pipelineBatch, setPipelineBatch] = useState<PipelineBatchState | null>(null);
   const [pipelineMinimized, setPipelineMinimized] = useState(false);
   const pipelineCancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
+  const [inspected, setInspected] = useState<{
+    item: ProductItem;
+    allowPublish?: boolean;
+    zIndex?: number;
+  } | null>(null);
+
+  const openProductDetail = (
+    item: ProductItem,
+    opts?: { allowPublish?: boolean; zIndex?: number }
+  ) => {
+    setInspected({ item, allowPublish: opts?.allowPublish, zIndex: opts?.zIndex });
+  };
 
   useEffect(() => {
     fetch("/snapshot.json")
@@ -327,6 +340,7 @@ export function App() {
               setActive("library");
             }}
             onNavigate={setActive}
+            onInspectProduct={(it) => openProductDetail(it)}
           />
         )}
         {active === "shops" && (
@@ -396,6 +410,7 @@ export function App() {
               setFocusedShop(sid);
             }}
             assignments={liveAssignments}
+            onInspectProduct={(it) => openProductDetail(it)}
           />
         )}
         {active === "library" && (
@@ -404,6 +419,7 @@ export function App() {
             initialFilter={libFilter}
             publishEntries={publishEntries}
             onRequestPublish={onOpenPublish}
+            onInspectProduct={(it, opts) => openProductDetail(it, opts)}
           />
         )}
         {active === "tasks" && (
@@ -416,6 +432,7 @@ export function App() {
             onClearHighlight={() => setHighlightedTaskIds([])}
             onGoApproval={() => setActive("approval")}
             onRequestPublish={onOpenPublish}
+            onInspectProduct={(it, opts) => openProductDetail(it, opts)}
             onAdvanceIntake={(id) =>
               setIntakeTasks((prev) =>
                 prev.map((t) => {
@@ -451,7 +468,13 @@ export function App() {
             onReset={() => setApprovals({})}
           />
         )}
-        {active === "compliance" && <CompliancePage data={data.compliance} items={items} />}
+        {active === "compliance" && (
+          <CompliancePage
+            data={data.compliance}
+            items={items}
+            onInspectProduct={(it) => openProductDetail(it)}
+          />
+        )}
         {active === "settings" && (
           <SettingsPage
             readonly={data.readonly}
@@ -499,8 +522,84 @@ export function App() {
             setPipelineMinimized(false);
             setActive("library");
           }}
+          onInspectItem={(pipeItem) => {
+            const t = pipeItem.task;
+            const decision =
+              pipeItem.finalDecision ??
+              (pipeItem.status === "blocked" ? "block" : pipeItem.status === "done" ? "pass" : "hold");
+            const stageLabel =
+              decision === "block"
+                ? "合规预检"
+                : decision === "pass"
+                ? "待上架"
+                : pipeItem.steps[pipeItem.currentStepIndex]?.name || "人工审批";
+            openProductDetail(
+              {
+                id: t.id,
+                group: "intake",
+                expected: decision,
+                decision,
+                risk_level: t.risk,
+                stage: "intake",
+                stage_label: stageLabel,
+                status_label: decision === "pass" ? "已通过/待上架" : decision === "block" ? "已拦截/已驳回" : "待审批",
+                risk_badge: t.risk === "high" ? "高风险" : t.risk === "medium" ? "中风险" : "低风险",
+                reason: pipeItem.reason || t.note || "实时流程执行中",
+                theme: t.theme || "日常",
+                style: t.source,
+                size: t.size || "150x210cm",
+                material: t.material || "涤纶",
+                cost_cents: t.price_yuan ? Math.round((t.price_yuan * 100) / 2.2) : 1200,
+                image_file: t.image_file || "E33_新年烟花.jpg",
+                image_url: t.image_url,
+                package: pipeItem.generatedPackage ?? t.package ?? { title: t.title },
+              },
+              { zIndex: 150 }
+            );
+          }}
         />
       )}
+      {inspected && (() => {
+        const liveItem = items.find((i) => i.id === inspected.item.id) ?? inspected.item;
+        const pubCnt = ALL_STORES.filter(
+          (s) => publishEntries[`${liveItem.id}__${s}`]?.status === "published"
+        ).length;
+        const canPub = Boolean(inspected.allowPublish && liveItem.decision === "pass" && pubCnt < 6);
+        return (
+          <ProductDetailDrawer
+            item={liveItem}
+            intakeTask={intakeTasks.find((t) => t.id === liveItem.id) ?? null}
+            approvalRecord={approvals[liveItem.id] ?? null}
+            citations={data.compliance.citations}
+            assignments={liveAssignments}
+            publishEntries={publishEntries}
+            zIndex={inspected.zIndex}
+            onClose={() => setInspected(null)}
+            onApprove={
+              liveItem.decision === "hold" && items.some((i) => i.id === liveItem.id)
+                ? (id, res) => {
+                    onApprove(id, res);
+                    setInspected(null);
+                  }
+                : undefined
+            }
+            extraFooter={
+              canPub ? (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    setInspected(null);
+                    onOpenPublish([liveItem]);
+                  }}
+                >
+                  {pubCnt > 0 ? "上架至其他店" : "自动上架"}
+                </button>
+              ) : undefined
+            }
+          />
+        );
+      })()}
       {publishQueue && (
         <PublishModal
           candidates={publishQueue.items}

@@ -28,14 +28,15 @@ export function LibraryPage({
   initialFilter,
   publishEntries = {},
   onRequestPublish,
+  onInspectProduct,
 }: {
   items: ProductItem[];
   initialFilter: "all" | "pass" | "block" | "hold";
   publishEntries?: Record<string, StorePublishEntry>;
   onRequestPublish?: (items: ProductItem[]) => void;
+  onInspectProduct: (item: ProductItem, opts?: { allowPublish?: boolean }) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "pass" | "published" | "block" | "hold">(initialFilter);
-  const [detail, setDetail] = useState<ProductItem | null>(null);
   const visible = items.filter((i) => {
     if (filter === "all") return true;
     const pubCnt = storePublishStats(i.id, publishEntries).published;
@@ -90,9 +91,14 @@ export function LibraryPage({
               ? `上架失败`
               : "待上架";
           return (
-          <button key={it.id} type="button" className={`prod-card ${it.decision}`} onClick={() => setDetail(it)}>
+          <button
+            key={it.id}
+            type="button"
+            className={`prod-card ${it.decision}`}
+            onClick={() => onInspectProduct(it, { allowPublish: true })}
+          >
             <div className="pc-thumb">
-              <img src={`/demo_images/${it.image_file}`} alt={it.id} />
+              <img src={it.image_url || `/demo_images/${it.image_file}`} alt={it.id} />
             </div>
             <div className="pc-meta">
               <div className="pc-line1">
@@ -108,40 +114,6 @@ export function LibraryPage({
           );
         })}
       </div>
-      {detail && (
-        <div className="scrim" onClick={() => setDetail(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="pill-row" style={{ justifyContent: "space-between" }}>
-              <h2 style={{ margin: 0 }}>{detail.id} · {detail.theme}</h2>
-              <button className="btn ghost" onClick={() => setDetail(null)}>✕</button>
-            </div>
-            <img src={`/demo_images/${detail.image_file}`} alt={detail.id} style={{ width: "100%", maxHeight: 280, objectFit: "contain", background: "#f6f4fc", borderRadius: 16, marginTop: 12 }} />
-            <p style={{ color: "var(--sub)", lineHeight: 1.65 }}><b>处置原因：</b>{detail.reason || "通过检查，已生成商品包，待人工确认上架。"}</p>
-            {detail.package?.title && <p><b>生成标题：</b>{detail.package.title}</p>}
-            {detail.decision === "pass" && storePublishStats(detail.id, publishEntries).published > 0 && (
-              <p style={{ color: "var(--green)", fontWeight: 700 }}>
-                ✓ 已上架 {storePublishStats(detail.id, publishEntries).published}/6 店（演示模拟，刷新恢复待上架）
-              </p>
-            )}
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
-              {detail.decision === "pass" && storePublishStats(detail.id, publishEntries).published < 6 && onRequestPublish && (
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={() => {
-                    const target = detail;
-                    setDetail(null);
-                    onRequestPublish([target]);
-                  }}
-                >
-                  {storePublishStats(detail.id, publishEntries).published > 0 ? "上架至其他店" : "自动上架"}
-                </button>
-              )}
-              <button className="btn ghost" onClick={() => setDetail(null)}>关闭</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -600,7 +572,15 @@ export function ApprovalPage({
   );
 }
 
-export function CompliancePage({ data, items }: { data: BootstrapData["compliance"]; items: ProductItem[] }) {
+export function CompliancePage({
+  data,
+  items,
+  onInspectProduct,
+}: {
+  data: BootstrapData["compliance"];
+  items: ProductItem[];
+  onInspectProduct: (item: ProductItem) => void;
+}) {
   const [filter, setFilter] = useState<"all" | "block" | "hold">("all");
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const liveBlocked = items.filter((i) => i.decision === "block").length;
@@ -687,6 +667,7 @@ export function CompliancePage({ data, items }: { data: BootstrapData["complianc
                     title={`${r.stage_label} · ${r.处置 === "block" ? "已拦截" : "待处理"}`}
                     items={matchedItems}
                     onClose={() => setExpandedLayer(null)}
+                    onInspectProduct={onInspectProduct}
                   />
                 )}
               </div>

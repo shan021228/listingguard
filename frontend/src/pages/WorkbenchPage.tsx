@@ -23,6 +23,7 @@ interface Props {
   onOpenShop: (shopId: string) => void;
   onJumpFilter: (filter: "pass" | "block" | "hold") => void;
   onNavigate: (mod: ModuleId) => void;
+  onInspectProduct: (item: ProductItem) => void;
 }
 
 export function WorkbenchPage({
@@ -35,6 +36,7 @@ export function WorkbenchPage({
   onCreateTasks,
   onOpenShop,
   onJumpFilter,
+  onInspectProduct,
 }: Props) {
   const [entryMode, setEntryMode] = useState<"find" | "upload">("find");
   const [searchSource, setSearchSource] = useState<"live" | "demo">("live");
@@ -330,7 +332,49 @@ export function WorkbenchPage({
                               const picked = pickedIds.includes(c.id);
                               const imgSrc = c.image_url || (c.image_file ? `/demo_images/${c.image_file}` : "/demo_images/E33_新年烟花.jpg");
                               return (
-                                <div key={c.id} className={`cand-card${picked ? " picked" : ""}`}>
+                                <div
+                                  key={c.id}
+                                  role="button"
+                                  tabIndex={0}
+                                  className={`cand-card${picked ? " picked" : ""}`}
+                                  style={{ cursor: "pointer" }}
+                                  aria-label={`查看候选 ${c.title} 详情`}
+                                  onClick={() => {
+                                    const price = c.price_yuan && c.price_yuan > 0 ? c.price_yuan : undefined;
+                                    const costCents = price ? Math.round((price * 100) / 2.2) : undefined;
+                                    onInspectProduct({
+                                      id: c.id,
+                                      group: "candidate",
+                                      expected: "pass",
+                                      decision: "pass",
+                                      risk_level: "low",
+                                      stage: "selection",
+                                      stage_label: "选品候选",
+                                      status_label: "候选商品",
+                                      risk_badge: "低风险",
+                                      reason: c.match_reason || "来自对话找品候选，确认上新后将进入合规预检与人工审批。",
+                                      theme: c.theme || "通用",
+                                      style: c.source,
+                                      size: "150x210cm",
+                                      material: "涤纶",
+                                      cost_cents: costCents,
+                                      image_file: c.image_file || "E33_新年烟花.jpg",
+                                      image_url: c.image_url || undefined,
+                                      package: {
+                                        title: c.title,
+                                        activity_price: price,
+                                        activity_price_is_placeholder: Boolean(c.price_estimated),
+                                        activity_price_note: c.price_estimated ? "待核价，确认上新后进入定价核验" : undefined,
+                                      },
+                                    });
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      (e.currentTarget as HTMLDivElement).click();
+                                    }
+                                  }}
+                                >
                                   <img src={imgSrc} alt={c.title} onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/demo_images/E33_新年烟花.jpg"; }} />
                                   <div style={{ fontWeight: 800, marginTop: 8, fontSize: 14, display: "flex", alignItems: "baseline", gap: 6, justifyContent: "space-between" }}>
                                     <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.title}</span>
@@ -343,7 +387,13 @@ export function WorkbenchPage({
                                       {c.source}
                                     </span>
                                     {c.url && (
-                                      <a href={c.url} target="_blank" rel="noreferrer" style={{ fontSize: 11.5, fontWeight: 700, color: "var(--blue)", textDecoration: "none" }}>
+                                      <a
+                                        href={c.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        style={{ fontSize: 11.5, fontWeight: 700, color: "var(--blue)", textDecoration: "none" }}
+                                      >
                                         查看原页 ↗
                                       </a>
                                     )}
@@ -352,14 +402,25 @@ export function WorkbenchPage({
                                     {c.match_reason}
                                   </div>
                                   <div className="pill-row">
-                                    <button type="button" className="btn primary" style={{ flex: 1, padding: "7px 12px" }} onClick={() => confirmSingle(c)}>
+                                    <button
+                                      type="button"
+                                      className="btn primary"
+                                      style={{ flex: 1, padding: "7px 12px" }}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        confirmSingle(c);
+                                      }}
+                                    >
                                       是这个
                                     </button>
                                     <button
                                       type="button"
                                       className={`btn ${picked ? "primary" : "ghost"}`}
                                       style={{ padding: "7px 12px", background: picked ? "linear-gradient(120deg,#1d9e57,#16a34a)" : undefined }}
-                                      onClick={() => setPickedIds((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setPickedIds((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]));
+                                      }}
                                     >
                                       {picked ? "✓ 已勾" : "勾选"}
                                     </button>
@@ -551,6 +612,7 @@ export function WorkbenchPage({
                 : items.filter((i) => i.decision !== "block")
             }
             onClose={() => setPipeFilter(null)}
+            onInspectProduct={onInspectProduct}
           />
         )}
       </div>
@@ -574,16 +636,49 @@ export function WorkbenchPage({
               <span className="badge g">当前待人工已全部处理</span>
             ) : (
               heldItems.map((it) => (
-                <div key={it.id} className="todo-row">
-                  <img src={`/demo_images/${it.image_file}`} alt={it.id} />
+                <div
+                  key={it.id}
+                  role="button"
+                  tabIndex={0}
+                  className="todo-row approval-row-click"
+                  aria-label={`查看 ${it.id} 商品详情`}
+                  onClick={() => onInspectProduct(it)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onInspectProduct(it);
+                    }
+                  }}
+                >
+                  <img src={it.image_url || `/demo_images/${it.image_file}`} alt={it.id} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: 14 }}>
                       {it.id} · {it.stage_label} · {it.theme}
                     </div>
                     <div style={{ fontSize: 12.5, color: "var(--sub)", marginTop: 2 }}>{it.reason}</div>
                   </div>
-                  <button className="btn primary" style={{ padding: "7px 14px" }} onClick={() => onApprove(it.id, "通过")}>放行</button>
-                  <button className="btn ghost" style={{ padding: "7px 14px" }} onClick={() => onApprove(it.id, "驳回")}>拦截</button>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    style={{ padding: "7px 14px" }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onApprove(it.id, "通过");
+                    }}
+                  >
+                    放行
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    style={{ padding: "7px 14px" }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onApprove(it.id, "驳回");
+                    }}
+                  >
+                    拦截
+                  </button>
                 </div>
               ))
             )}
@@ -629,6 +724,7 @@ export function WorkbenchPage({
               title={`今日成果 · ${todayFilter === "pass" ? "待上架" : todayFilter === "block" ? "拦截侵权" : "待人工"}`}
               items={items.filter((i) => i.decision === todayFilter)}
               onClose={() => setTodayFilter(null)}
+              onInspectProduct={onInspectProduct}
             />
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginTop: 18, paddingTop: 18, borderTop: "1px solid var(--line-soft)" }}>

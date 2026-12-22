@@ -17,6 +17,7 @@ interface Props {
   onUpdatePosition: (id: string, pos: string) => void;
   onBindShop: (draft: { platform: string; name: string; position: string; daily_cap: number }) => void;
   assignments: Array<Record<string, string | number>>;
+  onInspectProduct: (item: ProductItem) => void;
 }
 
 function Ring({ pct, allocated, cap, color }: { pct: number; allocated: number; cap: number; color: string }) {
@@ -89,6 +90,7 @@ export function ShopsPage({
   onUpdatePosition,
   onBindShop,
   assignments,
+  onInspectProduct,
 }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [batchPos, setBatchPos] = useState("");
@@ -352,6 +354,7 @@ export function ShopsPage({
               }`}
               items={getStoreItems(splitFilter.shopId, splitFilter.status)}
               onClose={() => setSplitFilter(null)}
+              onInspectProduct={onInspectProduct}
             />
           </div>
         </div>
@@ -401,19 +404,65 @@ export function ShopsPage({
               <tr><th>店铺</th><th>编号</th><th>标题</th><th>售价</th><th>状态</th></tr>
             </thead>
             <tbody>
-              {assignments.slice(0, 12).map((row, idx) => (
-                <tr key={idx}>
-                  <td>{row["店铺"]}</td>
-                  <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>{row["商品编号"]}</td>
-                  <td>{row["标题"]}</td>
-                  <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>¥{(Number(row["价格（分）"]) / 100).toFixed(0)}</td>
-                  <td>
-                    <span className={`badge ${row["状态"] === "已上架" ? "b" : "g"}`}>
-                      {row["状态"] || "待上架"}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {assignments.slice(0, 12).map((row, idx) => {
+                const pid = String(row["商品编号"]);
+                const matched = items.find((p) => p.id === pid);
+                const statusStr = String(row["状态"] || "待上架");
+                const openRow = () => {
+                  if (matched) {
+                    onInspectProduct(matched);
+                    return;
+                  }
+                  onInspectProduct({
+                    id: pid,
+                    group: "assignment",
+                    expected: "pass",
+                    decision: "pass",
+                    risk_level: "low",
+                    stage: "export",
+                    stage_label: statusStr,
+                    status_label: statusStr,
+                    risk_badge: "低风险",
+                    reason: String(row["原因"] || "已分配至店铺"),
+                    theme: "通用",
+                    style: String(row["店铺"]),
+                    size: "",
+                    material: "",
+                    cost_cents: Math.round(Number(row["价格（分）"] || 0) / 2.2),
+                    image_file: "",
+                    package: {
+                      title: String(row["标题"] || pid),
+                      activity_price: Number(row["价格（分）"] || 0) / 100,
+                    },
+                  });
+                };
+                return (
+                  <tr
+                    key={idx}
+                    role="button"
+                    tabIndex={0}
+                    className="clickable-row"
+                    aria-label={`查看 ${pid} 商品详情`}
+                    onClick={openRow}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openRow();
+                      }
+                    }}
+                  >
+                    <td>{row["店铺"]}</td>
+                    <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>{pid}</td>
+                    <td>{row["标题"]}</td>
+                    <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>¥{(Number(row["价格（分）"]) / 100).toFixed(0)}</td>
+                    <td>
+                      <span className={`badge ${row["状态"] === "已上架" ? "b" : "g"}`}>
+                        {statusStr}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

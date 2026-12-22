@@ -1,17 +1,16 @@
-import { useState } from "react";
 import type { ProductItem } from "../types";
 
 export function ProductMiniGrid({
   title,
   items,
   onClose,
+  onInspectProduct,
 }: {
   title: string;
   items: ProductItem[];
   onClose: () => void;
+  onInspectProduct?: (item: ProductItem) => void;
 }) {
-  const [detail, setDetail] = useState<ProductItem | null>(null);
-
   return (
     <div className="glass fade-in" style={{ padding: 16, marginTop: 12 }}>
       <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
@@ -32,15 +31,18 @@ export function ProductMiniGrid({
               key={it.id}
               type="button"
               className={`prod-card ${it.decision}`}
-              onClick={() => setDetail(it)}
+              onClick={() => onInspectProduct?.(it)}
             >
               <div className="pc-thumb">
-                <img src={`/demo_images/${it.image_file}`} alt={it.id} />
+                <img src={it.image_url || `/demo_images/${it.image_file}`} alt={it.id} />
               </div>
               <div className="pc-meta">
                 <div className="pc-line1">
                   <b>{it.id}</b>
-                  <span className={`badge ${it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`} style={{ fontSize: 10.5, padding: "2px 8px" }}>
+                  <span
+                    className={`badge ${it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`}
+                    style={{ fontSize: 10.5, padding: "2px 8px" }}
+                  >
                     {it.decision === "pass" ? "待上架" : it.decision === "block" ? "已拦截" : "待人工"}
                   </span>
                 </div>
@@ -49,32 +51,6 @@ export function ProductMiniGrid({
               </div>
             </button>
           ))}
-        </div>
-      )}
-
-      {detail && (
-        <div className="scrim" onClick={() => setDetail(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="pill-row" style={{ justifyContent: "space-between" }}>
-              <h2 style={{ margin: 0 }}>{detail.id} · {detail.theme}</h2>
-              <button className="btn ghost" onClick={() => setDetail(null)}>✕</button>
-            </div>
-            <img
-              src={`/demo_images/${detail.image_file}`}
-              alt={detail.id}
-              style={{ width: "100%", maxHeight: 260, objectFit: "contain", background: "#f6f4fc", borderRadius: 16, marginTop: 12 }}
-            />
-            <div className="pill-row" style={{ marginTop: 12 }}>
-              <span className={`badge ${detail.decision === "pass" ? "g" : detail.decision === "block" ? "r" : "a"}`}>
-                {detail.decision === "pass" ? "待上架" : detail.decision === "block" ? "已拦截" : "待人工"}
-              </span>
-              <span className="badge n">{detail.stage_label}</span>
-              <span className="badge n">{detail.theme}</span>
-            </div>
-            <p style={{ color: "var(--sub)", lineHeight: 1.65, marginTop: 10 }}>
-              <b>原因：</b>{detail.reason || "通过检查，已生成商品包，待人工确认上架。"}
-            </p>
-          </div>
         </div>
       )}
     </div>

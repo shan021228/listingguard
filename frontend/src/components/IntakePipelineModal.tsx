@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type {
   IntakeTask,
   PipelineBatchState,
+  PipelineItemState,
   PipelineStepState,
   PipelineStepStatus,
   ProductPackage,
@@ -371,6 +372,7 @@ interface ModalProps {
   onDismiss: () => void;
   onGoApproval: (manualIds: string[]) => void;
   onGoResults: (filter: "pass" | "all") => void;
+  onInspectItem?: (item: PipelineItemState) => void;
 }
 
 export function IntakePipelineModal({
@@ -381,6 +383,7 @@ export function IntakePipelineModal({
   onDismiss,
   onGoApproval,
   onGoResults,
+  onInspectItem,
 }: ModalProps) {
   const [nowMs, setNowMs] = useState(Date.now());
   const isFinished = Boolean(batch.finishedAt);
@@ -474,7 +477,21 @@ export function IntakePipelineModal({
                 ? "g"
                 : "b";
             return (
-              <article key={it.task.id} className={`pm-card ${it.status}`}>
+              <article
+                key={it.task.id}
+                role="button"
+                tabIndex={0}
+                className={`pm-card ${it.status}`}
+                style={{ cursor: "pointer" }}
+                aria-label={`查看 ${it.task.id} 商品详情`}
+                onClick={() => onInspectItem?.(it)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onInspectItem?.(it);
+                  }
+                }}
+              >
                 <div className="pm-prod">
                   <ItemThumb src={imgSrc} alt={it.task.title} tint={idx} />
                   <div style={{ flex: 1, minWidth: 0 }}>

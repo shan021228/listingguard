@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { DemoApprovalRecord, IntakeTask, ProductItem } from "../types";
 import type { StorePublishEntry } from "./PublishModal";
@@ -31,6 +31,8 @@ interface Props {
   onClose: () => void;
   onApprove?: (id: string, result: "通过" | "驳回") => void;
   queueInfo?: { index: number; total: number } | null;
+  extraFooter?: ReactNode;
+  zIndex?: number;
 }
 
 type StepStatus = "done" | "current" | "blocked" | "pending";
@@ -187,19 +189,26 @@ export function ProductDetailDrawer({
   onClose,
   onApprove,
   queueInfo,
+  extraFooter,
+  zIndex,
 }: Props) {
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
     setImgError(false);
-  }, [item.id, item.image_file]);
+  }, [item.id, item.image_file, item.image_url]);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [onClose]);
 
   const publishedStores = ALL_STORES.filter(
@@ -278,10 +287,15 @@ export function ProductDetailDrawer({
     });
   }
 
-  const imageSrc = item.image_file ? `/demo_images/${item.image_file}` : "";
+  const imageSrc = item.image_url || (item.image_file ? `/demo_images/${item.image_file}` : "");
 
   return createPortal(
-    <div className="drawer-scrim" onClick={onClose} role="presentation">
+    <div
+      className="drawer-scrim"
+      style={zIndex ? { zIndex } : undefined}
+      onClick={onClose}
+      role="presentation"
+    >
       <aside
         className="detail-drawer"
         role="dialog"
@@ -603,12 +617,14 @@ export function ProductDetailDrawer({
               <button type="button" className="btn primary" onClick={() => onApprove(item.id, "通过")}>
                 通过
               </button>
+              {extraFooter}
             </>
           ) : (
             <>
               <span className={`badge ${item.decision === "pass" ? "g" : "r"}`} style={{ marginRight: "auto" }}>
                 只读模式：{item.decision === "pass" ? "已通过/待上架，不可重复审批" : "已拦截/已驳回，不可重复审批"}
               </span>
+              {extraFooter}
               <button type="button" className="btn ghost" onClick={onClose}>
                 关闭
               </button>
