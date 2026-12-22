@@ -179,6 +179,7 @@ export function WorkbenchPage({
       created_at: now,
       price_yuan: c.price_yuan || undefined,
       image_file: c.image_file || "E33_新年烟花.jpg",
+      image_url: c.image_url || undefined,
     };
     // 「是这个」与「勾选」状态互不干扰：不清空 pickedIds
     onCreateTasks([newTask]);
@@ -202,6 +203,7 @@ export function WorkbenchPage({
       created_at: now,
       price_yuan: c.price_yuan || undefined,
       image_file: c.image_file || "E33_新年烟花.jpg",
+      image_url: c.image_url || undefined,
     }));
     setPickedIds((prev) => prev.filter((id) => !cands.some((c) => c.id === id)));
     onCreateTasks(newTasks);
@@ -222,6 +224,9 @@ export function WorkbenchPage({
         risk: missing.length ? "medium" : "low",
         note: missing.length ? `待补充：${missing.join("、")}` : "规则校验通过",
         created_at: now,
+        material: upMaterial.trim() || undefined,
+        size: upSize.trim() || undefined,
+        image_url: upPreview || undefined,
       },
     ]);
     setUpTip(`已入列至 ${targetStores.length === 6 ? "全部6店" : targetStores.join("、")}`);
@@ -508,7 +513,7 @@ export function WorkbenchPage({
             { key: "类目", cls: "done", icon: "✓", title: "类目", sub: `${total - counts.blocked} 款`, tone: "" },
             { key: "定价", cls: "done", icon: "✓", title: "定价", sub: `${total - counts.blocked} 款`, tone: "" },
             { key: "审批", cls: counts.held ? "now" : "done", icon: counts.held ? "5" : "✓", title: "审批", sub: `待人工 ${counts.held}`, tone: "var(--amber)" },
-            { key: "导出", cls: "part", icon: "6", title: "待上架", sub: `待上架 ${counts.exported}`, tone: "var(--green)" },
+            { key: "待上架", cls: "part", icon: "6", title: "待上架", sub: `待上架 ${counts.exported}`, tone: "var(--green)" },
           ].map((st) => {
             const active = pipeFilter === st.key;
             return (
@@ -533,7 +538,7 @@ export function WorkbenchPage({
         </div>
         {pipeFilter && (
           <ProductMiniGrid
-            title={`流水线 · ${pipeFilter === "导出" ? "待上架" : pipeFilter}`}
+            title={`流水线 · ${pipeFilter}`}
             items={
               pipeFilter === "选品"
                 ? items
@@ -541,7 +546,7 @@ export function WorkbenchPage({
                 ? items.filter((i) => i.decision === "block")
                 : pipeFilter === "审批"
                 ? items.filter((i) => i.decision === "hold")
-                : pipeFilter === "导出"
+                : pipeFilter === "待上架"
                 ? items.filter((i) => i.decision === "pass")
                 : items.filter((i) => i.decision !== "block")
             }

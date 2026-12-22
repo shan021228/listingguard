@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { PublishModal, type StorePublishEntry } from "./components/PublishModal";
+import {
+  IntakePipelineModal,
+  buildInitialPipelineBatch,
+  runRealIntakeBatch,
+} from "./components/IntakePipelineModal";
 import { ALL_STORES } from "./data/intake";
 import { WorkbenchPage } from "./pages/WorkbenchPage";
 import { ShopsPage } from "./pages/ShopsPage";
@@ -11,9 +16,17 @@ import {
   LibraryPage,
   SettingsPage,
 } from "./pages/OtherModules";
-import type { BootstrapData, DemoApprovalRecord, IntakeTask, ModuleId, ProductItem, ShopCard } from "./types";
+import type {
+  BootstrapData,
+  DemoApprovalRecord,
+  IntakeTask,
+  ModuleId,
+  PipelineBatchState,
+  ProductItem,
+  ShopCard,
+} from "./types";
 
-const STAGE_ORDER: IntakeTask["stage"][] = ["合规预检", "类目属性", "定价", "人工审批", "已导出"];
+const STAGE_ORDER: IntakeTask["stage"][] = ["合规预检", "类目属性", "定价", "人工审批", "待上架"];
 
 export function App() {
   const [data, setData] = useState<BootstrapData | null>(null);
@@ -26,6 +39,9 @@ export function App() {
   const [focusedShop, setFocusedShop] = useState<string | null>(null);
   const [publishEntries, setPublishEntries] = useState<Record<string, StorePublishEntry>>({});
   const [publishQueue, setPublishQueue] = useState<{ items: ProductItem[]; skipped: number } | null>(null);
+  const [pipelineBatch, setPipelineBatch] = useState<PipelineBatchState | null>(null);
+  const [pipelineMinimized, setPipelineMinimized] = useState(false);
+  const pipelineCancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
 
   useEffect(() => {
     fetch("/snapshot.json")
@@ -63,20 +79,25 @@ export function App() {
     const base = data.products.map((p) => {
       const rec = approvals[p.id];
       const nextReason = formatSeasonReason(p.reason, p.theme);
+      const normStageLabel = p.stage_label === "已导出" ? "待上架" : p.stage_label;
+      const normStatusLabel = p.status_label === "已导出" ? "已通过/待上架" : p.status_label;
       if (rec && p.decision === "hold") {
         return {
           ...p,
           reason: nextReason,
           decision: rec.result === "通过" ? ("pass" as const) : ("block" as const),
-          stage_label: rec.result === "通过" ? "待上架" : p.stage_label,
+          stage_label: rec.result === "通过" ? "待上架" : normStageLabel,
+          status_label: rec.result === "通过" ? "已通过/待上架" : "已拦截/已驳回",
         };
       }
-      return nextReason !== p.reason ? { ...p, reason: nextReason } : p;
+      return nextReason !== p.reason || normStageLabel !== p.stage_label || normStatusLabel !== p.status_label
+        ? { ...p, reason: nextReason, stage_label: normStageLabel, status_label: normStatusLabel }
+        : p;
     });
     const added: ProductItem[] = intakeTasks.map((t) => {
       const rec = approvals[t.id];
       const baseDecision: "hold" | "pass" | "block" =
-        t.stage === "已导出" || t.stage === "已上架" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
+        t.stage === "待上架" || t.stage === "已上架" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
       const decision: "hold" | "pass" | "block" = rec
         ? rec.result === "通过"
           ? "pass"
@@ -96,16 +117,16 @@ export function App() {
         risk_level: t.risk,
         stage: "intake",
         stage_label: stageLabel,
-        status_label: stageLabel,
-        risk_badge: t.risk === "medium" ? "中风险" : "低风险",
+        status_label: decision === "pass" ? "已通过/待上架" : decision === "block" ? "已拦截/已驳回" : "待审批",
+        risk_badge: t.risk === "high" ? "高风险" : t.risk === "medium" ? "中风险" : "低风险",
         reason: `${t.title}${t.price_yuan ? ` · ¥${t.price_yuan}` : ""} · ${t.note}`,
         theme: t.theme || "日常",
         style: t.source,
-        size: "150×200 cm",
-        material: "涤纶",
+        size: t.size || "150x210cm",
+        material: t.material || "涤纶",
         cost_cents: t.price_yuan ? Math.round((t.price_yuan * 100) / 2.2) : 1200,
         image_file: t.image_file || "E33_新年烟花.jpg",
-        package: { title: t.title },
+        package: t.package ?? { title: t.title },
       };
     });
     return [...added, ...base];
@@ -191,7 +212,7 @@ export function App() {
         t.id === id
           ? {
               ...t,
-              stage: result === "通过" ? "已导出" : "已拦截",
+              stage: result === "通过" ? "待上架" : "已拦截",
               note: result === "通过" ? "人工审批通过，待确认上架" : "人工审批驳回",
             }
           : t
@@ -216,7 +237,7 @@ export function App() {
         idSet.has(t.id)
           ? {
               ...t,
-              stage: result === "通过" ? "已导出" : "已拦截",
+              stage: result === "通过" ? "待上架" : "已拦截",
               note: result === "通过" ? "批量审批通过，待确认上架" : "批量审批驳回",
             }
           : t
@@ -269,16 +290,33 @@ export function App() {
             onApprove={onApprove}
             onResetApprovals={() => setApprovals({})}
             onCreateTasks={(ts) => {
-              // 禁止自动审批绕过：新品确认上新后必须进入「人工审批」（审批中心）
-              const queued: IntakeTask[] = ts.map((t) => ({
-                ...t,
-                stage: "人工审批",
-                human_node: "人工审批",
-                note: t.note ? `${t.note} · 待人工审批` : "已进入审批中心，等待人工通过/驳回",
-              }));
-              setIntakeTasks((prev) => [...queued, ...prev]);
-              setHighlightedTaskIds(queued.map((t) => t.id));
-              setActive("approval");
+              // 不立即跳转审批中心：先在首页打开上新实时流程弹窗，逐项真实状态迁移推进
+              pipelineCancelRef.current.cancelled = true;
+              const token = { cancelled: false };
+              pipelineCancelRef.current = token;
+              const initial = buildInitialPipelineBatch(ts);
+              setPipelineBatch(initial);
+              setPipelineMinimized(false);
+              void runRealIntakeBatch(
+                initial,
+                {
+                  onUpdate: (nextBatch) => {
+                    setPipelineBatch(nextBatch);
+                  },
+                  onItemComplete: (doneTask) => {
+                    setIntakeTasks((prev) => {
+                      const idx = prev.findIndex((p) => p.id === doneTask.id);
+                      if (idx >= 0) {
+                        const copy = [...prev];
+                        copy[idx] = doneTask;
+                        return copy;
+                      }
+                      return [doneTask, ...prev];
+                    });
+                  },
+                },
+                () => token.cancelled
+              );
             }}
             onOpenShop={(sid) => {
               setFocusedShop(sid);
@@ -398,7 +436,20 @@ export function App() {
           />
         )}
         {active === "approval" && (
-          <ApprovalPage items={items} counts={counts} records={approvalRecords} onApprove={onApprove} onBatchApprove={onBatchApprove} onReset={() => setApprovals({})} />
+          <ApprovalPage
+            items={items}
+            counts={counts}
+            records={approvalRecords}
+            intakeTasks={intakeTasks}
+            citations={data.compliance.citations}
+            assignments={liveAssignments}
+            publishEntries={publishEntries}
+            highlightedIds={highlightedTaskIds}
+            onClearHighlight={() => setHighlightedTaskIds([])}
+            onApprove={onApprove}
+            onBatchApprove={onBatchApprove}
+            onReset={() => setApprovals({})}
+          />
         )}
         {active === "compliance" && <CompliancePage data={data.compliance} items={items} />}
         {active === "settings" && (
@@ -429,6 +480,27 @@ export function App() {
           />
         )}
       </main>
+      {pipelineBatch && (
+        <IntakePipelineModal
+          batch={pipelineBatch}
+          minimized={pipelineMinimized}
+          onMinimize={() => setPipelineMinimized(true)}
+          onRestore={() => setPipelineMinimized(false)}
+          onDismiss={() => setPipelineBatch(null)}
+          onGoApproval={(manualIds) => {
+            setHighlightedTaskIds(manualIds);
+            setPipelineBatch(null);
+            setPipelineMinimized(false);
+            setActive("approval");
+          }}
+          onGoResults={(filter) => {
+            setLibFilter(filter);
+            setPipelineBatch(null);
+            setPipelineMinimized(false);
+            setActive("library");
+          }}
+        />
+      )}
       {publishQueue && (
         <PublishModal
           candidates={publishQueue.items}

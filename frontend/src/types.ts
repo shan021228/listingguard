@@ -8,6 +8,32 @@ export type ModuleId =
   | "shops"
   | "settings";
 
+export interface ProductSku {
+  code?: string;
+  size?: string;
+  material?: string;
+  color?: string;
+  price_yuan?: number;
+}
+
+export interface ProductPackage {
+  id?: string;
+  title?: string;
+  bullets?: string[];
+  category_path?: string[];
+  category_attributes?: Record<string, string | number | boolean | null | undefined>;
+  category_attribute_sources?: Record<string, string>;
+  category_path_source?: string;
+  skus?: ProductSku[];
+  size?: string;
+  material?: string;
+  cost_cents?: number;
+  image_path?: string;
+  activity_price?: string | number;
+  activity_price_is_placeholder?: boolean;
+  activity_price_note?: string;
+}
+
 export interface ProductItem {
   id: string;
   group: string;
@@ -21,13 +47,17 @@ export interface ProductItem {
   risk_badge: string;
   reason: string;
   injection_recorded?: boolean;
+  run_date?: string;
+  vision_model?: string;
+  text_model?: string;
+  image_path?: string;
   theme: string;
   style: string;
   size: string;
   material: string;
   cost_cents?: number;
   image_file: string;
-  package?: { title?: string; bullets?: string[] } | null;
+  package?: ProductPackage | null;
 }
 
 export interface ShopEvent {
@@ -63,15 +93,46 @@ export interface IntakeTask {
   title: string;
   theme: string;
   stores: string[];
-  stage: "合规预检" | "类目属性" | "定价" | "人工审批" | "已导出" | "已上架" | "已拦截";
+  stage: "合规预检" | "类目属性" | "定价" | "人工审批" | "待上架" | "已上架" | "已拦截";
   human_node: string;
-  risk: "low" | "medium";
+  risk: "low" | "medium" | "high";
   note: string;
   created_at: string;
   price_yuan?: number;
+  material?: string;
+  size?: string;
   image_file?: string;
+  image_url?: string;
   auto_approved?: boolean;
   user_edited?: boolean;
+  package?: ProductPackage | null;
+}
+
+export type PipelineStepStatus = "waiting" | "running" | "done" | "blocked" | "manual" | "failed";
+
+export interface PipelineStepState {
+  name: string;
+  status: PipelineStepStatus;
+  action: string;
+  detail?: string;
+}
+
+export interface PipelineItemState {
+  task: IntakeTask;
+  status: PipelineStepStatus;
+  currentStepIndex: number;
+  steps: PipelineStepState[];
+  reason?: string;
+  generatedPackage?: ProductPackage | null;
+  finalDecision?: Decision;
+}
+
+export interface PipelineBatchState {
+  batchId: string;
+  startedAt: number;
+  finishedAt?: number;
+  stores: string[];
+  items: PipelineItemState[];
 }
 
 export interface DemoApprovalRecord {

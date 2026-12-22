@@ -107,7 +107,7 @@ export function ShopsPage({
     const out: ProductItem[] = [];
     // Include session-created intake tasks exported/held/blocked for this store
     intakeTasks.forEach((t) => {
-      const mappedStatus: "pass" | "block" | "hold" = t.stage === "已导出" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
+      const mappedStatus: "pass" | "block" | "hold" = t.stage === "待上架" || t.stage === "已上架" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
       if (mappedStatus === status && t.stores.includes(shopId)) {
         out.push({
           id: t.id,

@@ -1,0 +1,620 @@
+import { useEffect, useState } from "react";
+import type { DemoApprovalRecord, IntakeTask, ProductItem } from "../types";
+import type { StorePublishEntry } from "./PublishModal";
+import { ALL_STORES } from "../data/intake";
+
+export interface ComplianceCitation {
+  编号: string;
+  检查层: string;
+  理由与判例: string;
+  时间: string;
+}
+
+export interface ShopAssignmentRow {
+  店铺: string;
+  商品编号: string;
+  标题: string;
+  "价格（分）": number;
+  状态: string;
+  原因?: string;
+  分配时间?: string;
+}
+
+interface Props {
+  item: ProductItem;
+  intakeTask?: IntakeTask | null;
+  approvalRecord?: DemoApprovalRecord | null;
+  citations?: ComplianceCitation[];
+  assignments?: ShopAssignmentRow[];
+  publishEntries?: Record<string, StorePublishEntry>;
+  onClose: () => void;
+  onApprove?: (id: string, result: "通过" | "驳回") => void;
+  queueInfo?: { index: number; total: number } | null;
+}
+
+type StepStatus = "done" | "current" | "blocked" | "pending";
+
+function UnifiedImagePlaceholder() {
+  return (
+    <div className="img-fallback" aria-label="暂无商品图">
+      <svg width="72" height="56" viewBox="0 0 72 56" fill="none" aria-hidden="true">
+        <rect x="4" y="6" width="64" height="44" rx="10" fill="#ece9f9" stroke="#cfc8ec" strokeWidth="2" />
+        <circle cx="24" cy="21" r="6" fill="#c7bfe8" />
+        <path d="M12 42L28 27L40 38L49 30L60 42H12Z" fill="#b7aee2" />
+      </svg>
+    </div>
+  );
+}
+
+function isMissingVal(v: unknown): boolean {
+  if (v === null || v === undefined) return true;
+  const s = String(v).trim();
+  return !s || s === "缺失" || s === "（缺失）" || s === "未知" || s === "-" || s === "无";
+}
+
+function hasSizeUnit(sizeStr: string): boolean {
+  if (isMissingVal(sizeStr)) return false;
+  return /(cm|mm|m|厘米|毫米|米|in|inch|寸|ft)/i.test(sizeStr) && !sizeStr.includes("无单位");
+}
+
+function inferNotGeneratedReason(item: ProductItem): string {
+  if (item.decision === "block") {
+    return `因在「${item.stage_label}」环节被拦截，流程提前终止，未进入商品包生成。`;
+  }
+  if (item.decision === "hold") {
+    if (item.stage === "season_window" || item.stage_label === "季节窗口") {
+      return "因季节窗口不足被挂起待审，需人工确认是否继续后才会生成商品包。";
+    }
+    if (item.stage === "size_unit" || item.stage_label === "尺寸单位") {
+      return "因尺寸单位缺失被挂起，禁止在缺少单位时猜测换算，补充后再生成。";
+    }
+    if (item.stage === "material_missing" || item.stage_label === "材质缺失") {
+      return "因材质字段缺失被挂起，禁止编造材质属性，补充确认后再生成。";
+    }
+    if (item.stage === "pricing" || item.stage_label === "定价超价带") {
+      return "因定价超出竞品价格带被挂起，待人工选定调价/换规格/放弃方案后再生成。";
+    }
+    return "该款处于待人工审批状态，审批通过后系统将继续生成完整 SKU 与上架文案。";
+  }
+  return "当前演示数据未返回该项明细，请核对原始商品包记录。";
+}
+
+function buildSteps(item: ProductItem, isPublished: boolean): Array<{ name: string; status: StepStatus; note: string }> {
+  const pkg = item.package;
+  const hasSku = Boolean(pkg?.skus && pkg.skus.length > 0);
+  const hasCopy = Boolean(pkg?.title || (pkg?.bullets && pkg.bullets.length > 0));
+  const blockedAtCompliance = item.decision === "block" && (
+    item.stage === "vision" || item.stage === "compliance" || item.stage === "text" ||
+    item.stage === "ocr" || item.stage === "authorization" || item.stage === "injection" ||
+    item.stage_label.includes("合规") || item.stage_label.includes("授权") || item.stage_label.includes("注入")
+  );
+  const holdAtSeason = item.decision === "hold" && (item.stage === "season_window" || item.stage_label === "季节窗口");
+  const holdAtAttr = item.decision === "hold" && (
+    item.stage === "size_unit" || item.stage === "material_missing" ||
+    item.stage_label === "尺寸单位" || item.stage_label === "材质缺失"
+  );
+  const holdAtPricing = item.decision === "hold" && (item.stage === "pricing" || item.stage_label === "定价超价带");
+  const isIntakeHold = item.decision === "hold" && item.stage === "intake";
+
+  if (item.decision === "pass") {
+    return [
+      { name: "选品", status: "done", note: "已完成" },
+      { name: "合规", status: "done", note: "已通过" },
+      { name: "类目", status: "done", note: pkg?.category_path?.join(" / ") || "已归类" },
+      { name: "SKU", status: hasSku ? "done" : "pending", note: hasSku ? `${pkg!.skus!.length} 条` : "待补全" },
+      { name: "定价", status: "done", note: "已核定" },
+      { name: "文案", status: hasCopy ? "done" : "pending", note: hasCopy ? "已生成" : "待补全" },
+      { name: "审批", status: "done", note: "已通过" },
+      { name: "待上架", status: "done", note: isPublished ? "已上架" : "待上架" },
+    ];
+  }
+
+  if (item.decision === "block") {
+    const blockedLate = !blockedAtCompliance;
+    return [
+      { name: "选品", status: "done", note: "已完成" },
+      { name: "合规", status: blockedAtCompliance ? "blocked" : "done", note: blockedAtCompliance ? `拦截：${item.stage_label}` : "已通过" },
+      { name: "类目", status: blockedLate ? "done" : "pending", note: blockedLate ? "已识别" : "未执行" },
+      { name: "SKU", status: "pending", note: "未生成" },
+      { name: "定价", status: "pending", note: "未执行" },
+      { name: "文案", status: "pending", note: "未生成" },
+      { name: "审批", status: blockedLate ? "blocked" : "pending", note: blockedLate ? "已驳回" : "无需审批" },
+      { name: "待上架", status: "pending", note: "已终止" },
+    ];
+  }
+
+  // hold
+  return [
+    { name: "选品", status: "done", note: "已完成" },
+    { name: "合规", status: holdAtSeason ? "current" : "done", note: holdAtSeason ? "窗口待确认" : "未触发拦截" },
+    { name: "类目", status: holdAtAttr ? "current" : holdAtSeason ? "pending" : "done", note: holdAtAttr ? item.stage_label : holdAtSeason ? "待确认" : "已完成" },
+    { name: "SKU", status: holdAtAttr || holdAtSeason ? "pending" : hasSku ? "done" : isIntakeHold ? "pending" : "done", note: hasSku ? `${pkg!.skus!.length} 条` : "待生成" },
+    { name: "定价", status: holdAtPricing ? "current" : holdAtAttr || holdAtSeason ? "pending" : "done", note: holdAtPricing ? "超价带待裁定" : holdAtAttr || holdAtSeason ? "待前置完成" : "已核定" },
+    { name: "文案", status: hasCopy ? "done" : "pending", note: hasCopy ? "已生成" : "待审批后生成" },
+    { name: "审批", status: isIntakeHold ? "current" : "current", note: "当前停留" },
+    { name: "待上架", status: "pending", note: "未开始" },
+  ];
+}
+
+function getAgentSuggestion(item: ProductItem): string {
+  if (item.decision === "block") {
+    return "高风险拦截项不允许直接放行；建议替换风险图案/元素或核实官方授权证明后重新提审。";
+  }
+  if (item.stage === "season_window" || item.stage_label === "季节窗口") {
+    return "建议评估履约周期：若无法在节日高峰前到货，建议放弃本季上新或转小批量清仓。";
+  }
+  if (item.stage === "size_unit" || item.stage_label === "尺寸单位") {
+    return "建议退回补充明确尺寸单位（如 cm / inch），确认无误后再生成 SKU 与上架文案。";
+  }
+  if (item.stage === "material_missing" || item.stage_label === "材质缺失") {
+    return "建议向供应商核实真实材质并回填属性字段，避免后续文案编造引发售后纠纷。";
+  }
+  if (item.stage === "pricing" || item.stage_label === "定价超价带") {
+    return "建议从三方案中选择：① 合理提价并补充卖点；② 调整为低成本规格；③ 放弃该款。";
+  }
+  if (item.decision === "hold") {
+    return "请核对图片、价格、目标店铺与属性字段；确认合规且信息完整后可点击底部「通过」。";
+  }
+  return "合规与属性检查已通过，当前处于待上架队列，可前往商品库或任务中心确认上架。";
+}
+
+function statusBadgeMeta(item: ProductItem, isPublished: boolean, publishedCount: number) {
+  if (item.decision === "pass") {
+    if (isPublished) return { text: `已通过 / 已上架 ${publishedCount}/6 店`, cls: "g" };
+    return { text: "已通过 / 待上架", cls: "g" };
+  }
+  if (item.decision === "block") {
+    return { text: "已拦截 / 已驳回", cls: "r" };
+  }
+  return { text: "待审批", cls: "a" };
+}
+
+function riskBadgeText(item: ProductItem): { text: string; cls: string } {
+  const r = (item.risk_level || "").toLowerCase();
+  if (r === "high") return { text: "高风险", cls: "r" };
+  if (r === "medium") return { text: "中风险", cls: "a" };
+  return { text: "低风险", cls: "g" };
+}
+
+export function ProductDetailDrawer({
+  item,
+  intakeTask,
+  approvalRecord,
+  citations = [],
+  assignments = [],
+  publishEntries = {},
+  onClose,
+  onApprove,
+  queueInfo,
+}: Props) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [item.id, item.image_file]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const publishedStores = ALL_STORES.filter(
+    (s) => publishEntries[`${item.id}__${s}`]?.status === "published"
+  );
+  const isPublished = publishedStores.length > 0;
+  const statusMeta = statusBadgeMeta(item, isPublished, publishedStores.length);
+  const riskMeta = riskBadgeText(item);
+
+  const pkg = item.package;
+  const displayTitle = pkg?.title || intakeTask?.title || `${item.theme || "通用"} · ${item.style || item.id}`;
+  const assignedStores = assignments
+    .filter((a) => String(a["商品编号"]) === item.id)
+    .map((a) => String(a["店铺"]));
+  const targetStores =
+    intakeTask?.stores?.length
+      ? intakeTask.stores
+      : assignedStores.length
+      ? Array.from(new Set(assignedStores))
+      : [];
+
+  // Pricing info
+  const costYuan = typeof item.cost_cents === "number" && item.cost_cents > 0 ? item.cost_cents / 100 : null;
+  const suggestedPriceYuan = costYuan !== null ? Number((costYuan * 2.2).toFixed(2)) : null;
+  const displayPriceYuan =
+    intakeTask?.price_yuan && intakeTask.price_yuan > 0
+      ? intakeTask.price_yuan
+      : pkg?.activity_price !== undefined && pkg?.activity_price !== ""
+      ? Number(pkg.activity_price)
+      : suggestedPriceYuan;
+  const isPricingIssue =
+    item.stage === "pricing" || item.stage_label === "定价超价带" || (item.reason || "").includes("价格带");
+  const isPlaceholderPrice = Boolean(pkg?.activity_price_is_placeholder) && !intakeTask?.price_yuan;
+
+  // Attributes
+  const attrs = pkg?.category_attributes || {};
+  const sizeValue = String(attrs.size ?? item.size ?? "").trim();
+  const sizeStatus = isMissingVal(sizeValue)
+    ? "缺失"
+    : !hasSizeUnit(sizeValue)
+    ? `${sizeValue}（单位缺失）`
+    : sizeValue;
+  const materialValue = String(attrs.material ?? item.material ?? "").trim();
+  const colorValue = attrs.color ?? attrs["颜色"];
+  const sceneValue = attrs.scene ?? attrs["场景"];
+  const usageValue = attrs.usage ?? attrs["用途"];
+  const categoryPath = pkg?.category_path?.length ? pkg.category_path.join(" / ") : "背景布（默认类目）";
+
+  // Compliance citations matching this SKU
+  const matchedCitations = citations.filter((c) => String(c.编号) === item.id);
+  const steps = buildSteps(item, isPublished);
+  const currentStep = steps.find((s) => s.status === "current" || s.status === "blocked");
+  const notGenReason = inferNotGeneratedReason(item);
+
+  // Operation logs
+  const opLogs: Array<{ time: string; action: string; detail: string; tone: string }> = [
+    {
+      time: intakeTask?.created_at || item.run_date || "演示基线",
+      action: intakeTask ? `来源：${intakeTask.source}` : "来源：评测集基线",
+      detail: intakeTask ? `确认候选进入审批中心（目标店铺：${targetStores.join("、") || "未指定"}）` : `批次运行进入流程（检查层：${item.stage_label}）`,
+      tone: "purple",
+    },
+    {
+      time: intakeTask?.created_at || item.run_date || "演示基线",
+      action: item.decision === "block" ? "自动拦截" : item.decision === "hold" ? "进入待人工审批" : "检查通过",
+      detail: item.reason || "通过规则与视觉预检",
+      tone: item.decision === "block" ? "gray" : item.decision === "hold" ? "yellow" : "green",
+    },
+  ];
+  if (approvalRecord) {
+    opLogs.push({
+      time: approvalRecord.decided_at,
+      action: `人工审批：${approvalRecord.result}`,
+      detail: `${approvalRecord.approver}${approvalRecord.reason ? ` · ${approvalRecord.reason}` : ""}`,
+      tone: approvalRecord.result === "通过" ? "green" : "gray",
+    });
+  }
+
+  const imageSrc = item.image_file ? `/demo_images/${item.image_file}` : "";
+
+  return (
+    <div className="drawer-scrim" onClick={onClose} role="presentation">
+      <aside
+        className="detail-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${item.id} 商品详情`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Sticky Header */}
+        <div className="drawer-head">
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="pill-row" style={{ gap: 6, marginBottom: 4 }}>
+              <span className="badge n" style={{ fontFamily: "var(--num)" }}>{item.id}</span>
+              <span className={`badge ${statusMeta.cls}`}>{statusMeta.text}</span>
+              <span className={`badge ${riskMeta.cls}`}>{riskMeta.text}</span>
+              {queueInfo && item.decision === "hold" && (
+                <span className="badge b">待审 {queueInfo.index + 1}/{queueInfo.total}</span>
+              )}
+            </div>
+            <h2 className="drawer-title">{displayTitle}</h2>
+          </div>
+          <button type="button" className="btn ghost" onClick={onClose} aria-label="关闭详情" style={{ flex: "0 0 auto", padding: "8px 12px" }}>
+            ✕
+          </button>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="drawer-body">
+          {/* 1. 大图 + 基础信息 */}
+          <section className="detail-section">
+            <div className="drawer-img-wrap">
+              {imageSrc && !imgError ? (
+                <img
+                  src={imageSrc}
+                  alt={displayTitle}
+                  onError={() => setImgError(true)}
+                />
+              ) : (
+                <UnifiedImagePlaceholder />
+              )}
+            </div>
+            <div className="kv-grid" style={{ marginTop: 12 }}>
+              <div className="kv-item">
+                <span className="kv-k">商品编号</span>
+                <b className="kv-v" style={{ fontFamily: "var(--num)" }}>{item.id}</b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">主题</span>
+                <b className="kv-v">{isMissingVal(item.theme) ? <em className="missing-tag">缺失</em> : item.theme}</b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">当前状态</span>
+                <b className="kv-v">{statusMeta.text}</b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">风险等级</span>
+                <b className="kv-v">{riskMeta.text}</b>
+              </div>
+              <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="kv-k">目标店铺</span>
+                <b className="kv-v">
+                  {targetStores.length > 0 ? targetStores.join("、") : "未指定店铺（待上架前在确认上架时选择）"}
+                </b>
+              </div>
+            </div>
+          </section>
+
+          {/* 2. 流程进度 */}
+          <section className="detail-section">
+            <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+              <h3 className="sec-title">流程进度</h3>
+              <span className={`badge ${item.decision === "pass" ? "g" : item.decision === "block" ? "r" : "a"}`}>
+                {currentStep ? `当前停在：${currentStep.name}（${currentStep.note}）` : "已完成全部前置步骤"}
+              </span>
+            </div>
+            <div className="step-track-8">
+              {steps.map((s, idx) => (
+                <div key={s.name} className={`st8-item ${s.status}`}>
+                  <div className="st8-dot">
+                    {s.status === "done" ? "✓" : s.status === "blocked" ? "!" : idx + 1}
+                  </div>
+                  <div className="st8-name">{s.name}</div>
+                  <div className="st8-note">{s.note}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 3. 价格与判断依据 */}
+          <section className="detail-section">
+            <h3 className="sec-title">售价与价格带依据</h3>
+            <div className="kv-grid">
+              <div className="kv-item">
+                <span className="kv-k">售价</span>
+                <b className="kv-v" style={{ fontFamily: "var(--num)", color: "var(--blue)" }}>
+                  {displayPriceYuan !== null ? `¥${displayPriceYuan.toFixed(2)}` : <em className="missing-tag">缺失</em>}
+                  {isPlaceholderPrice && <span className="badge n" style={{ marginLeft: 6, fontSize: 10.5, padding: "1px 6px" }}>参考价</span>}
+                </b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">成本</span>
+                <b className="kv-v" style={{ fontFamily: "var(--num)" }}>
+                  {costYuan !== null ? `¥${costYuan.toFixed(2)}` : <em className="missing-tag">缺失</em>}
+                </b>
+              </div>
+              <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="kv-k">价格带判断依据</span>
+                <span className="kv-v">
+                  {suggestedPriceYuan !== null
+                    ? `按成本 × 2.2 推导建议售价 ¥${suggestedPriceYuan.toFixed(2)}（允许波动 ±15%：¥${(suggestedPriceYuan * 0.85).toFixed(2)}–¥${(suggestedPriceYuan * 1.15).toFixed(2)}）。`
+                    : "缺少成本字段，暂无法自动计算建议价格带。"}
+                  {isPlaceholderPrice && pkg?.activity_price_note ? ` 注：${pkg.activity_price_note}` : ""}
+                </span>
+              </div>
+            </div>
+            {isPricingIssue && (
+              <div className="alert-box warn" style={{ marginTop: 10 }}>
+                <b>定价异常原因：</b>{item.reason || "成本或建议售价超出当前类目竞品价格带。"}
+                <div style={{ marginTop: 4 }}>
+                  <b>处理建议：</b>① 提价并补充差异化卖点；② 更换低成本规格/面料；③ 若毛利不足建议放弃本款。
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* 4. 类目与属性 */}
+          <section className="detail-section">
+            <h3 className="sec-title">类目与属性</h3>
+            <div className="kv-grid">
+              <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="kv-k">类目路径</span>
+                <b className="kv-v">{categoryPath}</b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">材质</span>
+                <b className="kv-v">
+                  {isMissingVal(materialValue) ? <em className="missing-tag">缺失</em> : materialValue}
+                </b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">尺寸及单位</span>
+                <b className="kv-v">
+                  {isMissingVal(sizeValue) ? (
+                    <em className="missing-tag">缺失</em>
+                  ) : !hasSizeUnit(sizeValue) ? (
+                    <em className="missing-tag">{sizeStatus}</em>
+                  ) : (
+                    sizeValue
+                  )}
+                </b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">颜色</span>
+                <b className="kv-v">
+                  {isMissingVal(colorValue) ? <em className="missing-tag">缺失</em> : String(colorValue)}
+                </b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">场景</span>
+                <b className="kv-v">
+                  {isMissingVal(sceneValue) ? <em className="missing-tag">缺失</em> : String(sceneValue)}
+                </b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">用途</span>
+                <b className="kv-v">
+                  {isMissingVal(usageValue) ? <em className="missing-tag">缺失</em> : String(usageValue)}
+                </b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">款式风格</span>
+                <b className="kv-v">
+                  {isMissingVal(item.style) ? <em className="missing-tag">缺失</em> : item.style}
+                </b>
+              </div>
+            </div>
+          </section>
+
+          {/* 5. SKU 矩阵 */}
+          <section className="detail-section">
+            <h3 className="sec-title">SKU 矩阵</h3>
+            {pkg?.skus && pkg.skus.length > 0 ? (
+              <div style={{ overflowX: "auto" }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>SKU 编码</th>
+                      <th>尺寸</th>
+                      <th>颜色</th>
+                      <th>材质</th>
+                      <th>价格</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pkg.skus.map((sku, idx) => (
+                      <tr key={sku.code || idx}>
+                        <td style={{ fontFamily: "var(--num)", fontWeight: 700 }}>{sku.code || `${item.id}-SKU-${idx + 1}`}</td>
+                        <td>{isMissingVal(sku.size) ? <em className="missing-tag">缺失</em> : sku.size}</td>
+                        <td>{isMissingVal(sku.color) ? <em className="missing-tag">缺失</em> : sku.color}</td>
+                        <td>{isMissingVal(sku.material) ? <em className="missing-tag">缺失</em> : sku.material}</td>
+                        <td style={{ fontFamily: "var(--num)" }}>
+                          {sku.price_yuan ? `¥${sku.price_yuan.toFixed(2)}` : displayPriceYuan !== null ? `¥${displayPriceYuan.toFixed(2)}` : <em className="missing-tag">缺失</em>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="alert-box muted">
+                <b>尚未生成 SKU：</b>{notGenReason}
+              </div>
+            )}
+          </section>
+
+          {/* 6. 标题与卖点文案 */}
+          <section className="detail-section">
+            <h3 className="sec-title">标题与卖点文案</h3>
+            {pkg?.title || (pkg?.bullets && pkg.bullets.length > 0) ? (
+              <div style={{ display: "grid", gap: 8 }}>
+                <div>
+                  <span className="kv-k">生成标题</span>
+                  <div style={{ fontWeight: 800, marginTop: 3, lineHeight: 1.5 }}>{pkg?.title || "（暂无标题）"}</div>
+                </div>
+                {pkg?.bullets && pkg.bullets.length > 0 ? (
+                  <div>
+                    <span className="kv-k">卖点</span>
+                    <ul className="bullet-list">
+                      {pkg.bullets.map((b, i) => (
+                        <li key={i}>{b}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="alert-box muted">
+                    <b>卖点尚未生成：</b>{notGenReason}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="alert-box muted">
+                <b>尚未生成标题与卖点：</b>{notGenReason}
+              </div>
+            )}
+          </section>
+
+          {/* 7. 合规结果 */}
+          <section className="detail-section">
+            <h3 className="sec-title">合规结果</h3>
+            <div className="kv-grid">
+              <div className="kv-item">
+                <span className="kv-k">检查层</span>
+                <b className="kv-v">{item.stage_label || item.stage}</b>
+              </div>
+              <div className="kv-item">
+                <span className="kv-k">判定结果</span>
+                <b className="kv-v">{statusMeta.text}</b>
+              </div>
+              <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="kv-k">拦截 / 挂起原因</span>
+                <div className="kv-v">{item.reason || "通过视觉预检与全部确定性闸门检查。"}</div>
+              </div>
+              <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="kv-k">命中规则 / 判例</span>
+                <div className="kv-v">
+                  {matchedCitations.length > 0 ? (
+                    <ul className="bullet-list">
+                      {matchedCitations.map((c, i) => (
+                        <li key={i}>
+                          <b>[{c.检查层}]</b> {c.理由与判例}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : item.decision === "pass" ? (
+                    "未命中拦截或挂起规则"
+                  ) : (
+                    `规则层「${item.stage_label}」触发处置（${item.risk_level === "high" ? "高风险强制拦截" : "中风险人工复核"}）`
+                  )}
+                </div>
+              </div>
+              <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="kv-k">Agent 建议</span>
+                <div className="kv-v" style={{ color: item.decision === "block" ? "var(--red)" : "var(--ink)" }}>
+                  {getAgentSuggestion(item)}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 8. 操作记录 */}
+          <section className="detail-section">
+            <h3 className="sec-title">操作记录</h3>
+            <div>
+              {opLogs.map((log, i) => (
+                <div key={i} className="tl-row">
+                  <span className={`tl-dot ${log.tone}`} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="pill-row" style={{ justifyContent: "space-between", gap: 6 }}>
+                      <b style={{ fontSize: 13 }}>{log.action}</b>
+                      <span style={{ fontSize: 12, color: "var(--faint)", fontFamily: "var(--num)" }}>{log.time}</span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "var(--sub)", marginTop: 2 }}>{log.detail}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="drawer-foot">
+          {item.decision === "hold" && onApprove ? (
+            <>
+              <span style={{ fontSize: 12.5, color: "var(--sub)", marginRight: "auto" }}>
+                审批后将自动切换至下一款待审批商品
+              </span>
+              <button type="button" className="btn ghost" onClick={() => onApprove(item.id, "驳回")}>
+                驳回
+              </button>
+              <button type="button" className="btn primary" onClick={() => onApprove(item.id, "通过")}>
+                通过
+              </button>
+            </>
+          ) : (
+            <>
+              <span className={`badge ${item.decision === "pass" ? "g" : "r"}`} style={{ marginRight: "auto" }}>
+                只读模式：{item.decision === "pass" ? "已通过/待上架，不可重复审批" : "已拦截/已驳回，不可重复审批"}
+              </span>
+              <button type="button" className="btn ghost" onClick={onClose}>
+                关闭
+              </button>
+            </>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

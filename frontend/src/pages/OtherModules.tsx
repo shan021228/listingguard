@@ -1,5 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProductMiniGrid } from "../components/ProductMiniGrid";
+import {
+  ProductDetailDrawer,
+  type ComplianceCitation,
+  type ShopAssignmentRow,
+} from "../components/ProductDetailDrawer";
 import type { BootstrapData, DemoApprovalRecord, IntakeTask, ProductItem, ShopCard } from "../types";
 
 import type { StorePublishEntry } from "../components/PublishModal";
@@ -165,9 +170,9 @@ export function TasksPage({
                   <span className="badge b">{t.stores.length === 6 ? "全部6店" : t.stores.join("、")}</span>
                   <div style={{ fontSize: 12.5, color: "var(--sub)", marginTop: 2 }}>{t.note} · {t.created_at}</div>
                 </div>
-                <span className={`badge ${t.stage === "已导出" ? "g" : "a"}`}>{t.stage}</span>
-                <button className="btn primary" disabled={t.stage === "已导出"} onClick={() => onAdvance(t.id)}>
-                  {t.stage === "已导出" ? "已完成" : "推进阶段"}
+                <span className={`badge ${t.stage === "待上架" || t.stage === "已上架" ? "g" : "a"}`}>{t.stage}</span>
+                <button className="btn primary" disabled={t.stage === "待上架" || t.stage === "已上架"} onClick={() => onAdvance(t.id)}>
+                  {t.stage === "待上架" || t.stage === "已上架" ? "已完成" : "推进阶段"}
                 </button>
               </div>
             ))}
@@ -198,6 +203,12 @@ export function ApprovalPage({
   items,
   counts,
   records,
+  intakeTasks = [],
+  citations = [],
+  assignments = [],
+  publishEntries = {},
+  highlightedIds = [],
+  onClearHighlight,
   onApprove,
   onBatchApprove,
   onReset,
@@ -205,24 +216,123 @@ export function ApprovalPage({
   items: ProductItem[];
   counts: { exported: number; published?: number; blocked: number; held: number };
   records: DemoApprovalRecord[];
+  intakeTasks?: IntakeTask[];
+  citations?: ComplianceCitation[];
+  assignments?: ShopAssignmentRow[];
+  publishEntries?: Record<string, StorePublishEntry>;
+  highlightedIds?: string[];
+  onClearHighlight?: () => void;
   onApprove: (id: string, result: "通过" | "驳回") => void;
   onBatchApprove?: (ids: string[], result: "通过" | "驳回") => void;
   onReset: () => void;
 }) {
   const [tab, setTab] = useState<"hold" | "pass" | "block">("hold");
   const [stageFilter, setStageFilter] = useState<string>("全部");
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
+
+  const savedScrollRef = useRef<{ winY: number; listTop: number }>({ winY: 0, listTop: 0 });
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Record<string, HTMLElement | null>>({});
+
   const heldAll = items.filter((i) => i.decision === "hold");
   const holdStages = Array.from(new Set(heldAll.map((i) => i.stage_label)));
   const held = stageFilter === "全部" ? heldAll : heldAll.filter((i) => i.stage_label === stageFilter);
-  const exported = items.filter((i) => i.decision === "pass");
+  const passed = items.filter((i) => i.decision === "pass");
   const blocked = items.filter((i) => i.decision === "block");
-  const list = tab === "hold" ? held : tab === "pass" ? exported : blocked;
+  const list = tab === "hold" ? held : tab === "pass" ? passed : blocked;
+
+  const activeHighlightedHoldIds = highlightedIds.filter((id) =>
+    heldAll.some((it) => it.id === id)
+  );
+  const hlSet = new Set(activeHighlightedHoldIds);
+
+  // Auto-focus newly added items from Workbench
+  const prevHlKeyRef = useRef<string>("");
+  useEffect(() => {
+    const key = activeHighlightedHoldIds.join(",");
+    if (key && key !== prevHlKeyRef.current) {
+      prevHlKeyRef.current = key;
+      setTab("hold");
+      setStageFilter("全部");
+      requestAnimationFrame(() => {
+        const firstId = activeHighlightedHoldIds[0];
+        const el = rowRefs.current[firstId];
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+    } else if (!key) {
+      prevHlKeyRef.current = "";
+    }
+  }, [activeHighlightedHoldIds.join(",")]);
+
+  // If current stageFilter disappears after approvals, reset to 全部 safely
+  useEffect(() => {
+    if (stageFilter !== "全部" && !holdStages.includes(stageFilter) && heldAll.length === 0) {
+      setStageFilter("全部");
+    }
+  }, [stageFilter, holdStages.join(","), heldAll.length]);
+
+  const scrollToHighlighted = () => {
+    setTab("hold");
+    setStageFilter("全部");
+    requestAnimationFrame(() => {
+      const firstId = activeHighlightedHoldIds[0];
+      const el = firstId ? rowRefs.current[firstId] : null;
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
+
+  const openDetail = (id: string) => {
+    savedScrollRef.current = {
+      winY: window.scrollY,
+      listTop: listScrollRef.current?.scrollTop ?? 0,
+    };
+    setDetailId(id);
+  };
+
+  const closeDetail = () => {
+    setDetailId(null);
+    const { winY, listTop } = savedScrollRef.current;
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: winY });
+      if (listScrollRef.current) listScrollRef.current.scrollTop = listTop;
+    });
+  };
+
+  const handleApproveFromDrawer = (id: string, result: "通过" | "驳回") => {
+    const idx = held.findIndex((x) => x.id === id);
+    const nextItem =
+      idx >= 0 ? held[idx + 1] ?? held[idx - 1] ?? null : null;
+    onApprove(id, result);
+    if (nextItem) {
+      setDetailId(nextItem.id);
+    } else {
+      closeDetail();
+    }
+  };
+
+  const detailItem = detailId ? items.find((i) => i.id === detailId) ?? null : null;
+  const detailIntakeTask = detailItem
+    ? intakeTasks.find((t) => t.id === detailItem.id) ?? null
+    : null;
+  const detailRecord = detailItem
+    ? records.find((r) => r.product_id === detailItem.id) ?? null
+    : null;
+  const detailQueueIdx =
+    detailItem && detailItem.decision === "hold"
+      ? held.findIndex((x) => x.id === detailItem.id)
+      : -1;
+
   const tabTitle =
     tab === "hold"
       ? `待人工审批（${heldAll.length} 款）`
       : tab === "pass"
-      ? `已通过 / 待上架与已上架（${exported.length} 款）`
-      : `已拦截 · 仅查看（${blocked.length} 款）`;
+      ? `已通过 / 待上架（${passed.length} 款）`
+      : `已拦截 / 已驳回（${blocked.length} 款）`;
+
+  const currentCategoryLabel = stageFilter === "全部" ? "全部待审批" : stageFilter;
 
   return (
     <div className="fade-in">
@@ -230,8 +340,32 @@ export function ApprovalPage({
         <h1 className="page-title" style={{ margin: 0 }}>审批中心</h1>
         <button className="btn ghost" disabled={!records.length} onClick={onReset}>重置审批</button>
       </div>
+
+      {activeHighlightedHoldIds.length > 0 && (
+        <div className="approval-banner" role="status">
+          <span className="badge b">新增待审</span>
+          <b style={{ fontSize: 13.5 }}>
+            新增 {activeHighlightedHoldIds.length} 款已进入待人工审批
+          </b>
+          <span style={{ fontSize: 12.5, color: "var(--sub)" }}>
+            （{activeHighlightedHoldIds.join("、")}）
+          </span>
+          <div className="pill-row" style={{ marginLeft: "auto" }}>
+            <button type="button" className="btn primary" style={{ padding: "5px 12px", fontSize: 12.5 }} onClick={scrollToHighlighted}>
+              定位到新增
+            </button>
+            {onClearHighlight && (
+              <button type="button" className="btn ghost" style={{ padding: "5px 12px", fontSize: 12.5 }} onClick={onClearHighlight}>
+                知道了
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="today-metrics" style={{ marginBottom: 16 }}>
         <button
+          type="button"
           className={`today-tile-btn${tab === "pass" ? " active" : ""}`}
           onClick={() => setTab("pass")}
         >
@@ -239,6 +373,7 @@ export function ApprovalPage({
           <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>已通过 / 待上架</div>
         </button>
         <button
+          type="button"
           className={`today-tile-btn${tab === "block" ? " active" : ""}`}
           onClick={() => setTab("block")}
         >
@@ -246,6 +381,7 @@ export function ApprovalPage({
           <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>已拦截 / 已驳回</div>
         </button>
         <button
+          type="button"
           className={`today-tile-btn${tab === "hold" ? " active" : ""}`}
           onClick={() => setTab("hold")}
         >
@@ -256,7 +392,12 @@ export function ApprovalPage({
 
       <div className="glass" style={{ padding: 20, marginBottom: 16 }}>
         <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-          <h2 style={{ margin: 0, fontSize: 18 }}>{tabTitle}</h2>
+          <div className="pill-row">
+            <h2 style={{ margin: 0, fontSize: 18 }}>{tabTitle}</h2>
+            <span style={{ fontSize: 12, color: "var(--faint)", fontWeight: 700 }}>
+              点击任意商品行查看详情
+            </span>
+          </div>
           <div className="pill-row">
             <span className="badge b">当前显示 {list.length} 款</span>
             {tab === "hold" && held.length > 0 && onBatchApprove && (
@@ -264,7 +405,7 @@ export function ApprovalPage({
                 type="button"
                 className="btn primary"
                 style={{ padding: "6px 14px", fontSize: 12.5 }}
-                onClick={() => onBatchApprove(held.map((i) => i.id), "通过")}
+                onClick={() => setBatchConfirmOpen(true)}
               >
                 批量通过（{held.length} 款）
               </button>
@@ -296,42 +437,98 @@ export function ApprovalPage({
           </div>
         )}
         {tab === "hold" ? (
-          <div style={{ display: "grid", gap: 8 }}>
+          <div ref={listScrollRef} style={{ display: "grid", gap: 8 }}>
             {held.length === 0 ? (
               <span className="badge g">
                 {heldAll.length === 0 ? "待审批队列已全部处理" : `当前筛选「${stageFilter}」暂无待审批款（其余 ${heldAll.length} 款未处理）`}
               </span>
             ) : (
-              held.map((it) => (
-                <div key={it.id} className="todo-row">
-                  <div style={{ flex: 1 }}>
-                    <b>{it.id} · {it.stage_label}</b>
-                    <div style={{ fontSize: 12.5, color: "var(--sub)" }}>{it.reason}</div>
+              held.map((it) => {
+                const isNew = hlSet.has(it.id);
+                return (
+                  <div
+                    key={it.id}
+                    ref={(el) => { rowRefs.current[it.id] = el; }}
+                    role="button"
+                    tabIndex={0}
+                    className={`todo-row approval-row-click${isNew ? " new-hl" : ""}`}
+                    aria-label={`查看 ${it.id} 商品详情`}
+                    onClick={() => openDetail(it.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openDetail(it.id);
+                      }
+                    }}
+                  >
+                    <img src={`/demo_images/${it.image_file}`} alt={it.id} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="pill-row" style={{ gap: 6 }}>
+                        <b>{it.id} · {it.stage_label}</b>
+                        {isNew && <span className="badge b" style={{ fontSize: 10.5, padding: "1px 7px" }}>新增待审</span>}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: "var(--sub)", marginTop: 2 }}>{it.reason}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onApprove(it.id, "通过");
+                      }}
+                    >
+                      通过
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onApprove(it.id, "驳回");
+                      }}
+                    >
+                      驳回
+                    </button>
                   </div>
-                  <button className="btn primary" onClick={() => onApprove(it.id, "通过")}>通过</button>
-                  <button className="btn ghost" onClick={() => onApprove(it.id, "驳回")}>驳回</button>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         ) : (
-          <div style={{ maxHeight: 420, overflowY: "auto" }}>
+          <div ref={listScrollRef} style={{ maxHeight: 460, overflowY: "auto" }}>
             <table className="data-table">
               <thead><tr><th>编号</th><th>主题</th><th>环节</th><th>状态</th><th>原因</th></tr></thead>
               <tbody>
-                {list.map((it) => (
-                  <tr key={it.id}>
-                    <td style={{ fontWeight: 700, fontFamily: "var(--num)" }}>{it.id}</td>
-                    <td>{it.theme}</td>
-                    <td>{it.stage_label}</td>
-                    <td>
-                      <span className={`badge ${it.decision === "pass" ? "g" : "r"}`}>
-                        {it.decision === "pass" ? "已通过" : "已拦截"}
-                      </span>
-                    </td>
-                    <td>{it.reason || "通过检查，已生成商品包，待人工确认上架。"}</td>
-                  </tr>
-                ))}
+                {list.map((it) => {
+                  const pubCnt = storePublishStats(it.id, publishEntries).published;
+                  const passText = pubCnt > 0 ? `已上架 ${pubCnt}/6 店` : "已通过/待上架";
+                  return (
+                    <tr
+                      key={it.id}
+                      role="button"
+                      tabIndex={0}
+                      className="clickable-row"
+                      aria-label={`查看 ${it.id} 商品详情`}
+                      onClick={() => openDetail(it.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          openDetail(it.id);
+                        }
+                      }}
+                    >
+                      <td style={{ fontWeight: 700, fontFamily: "var(--num)" }}>{it.id}</td>
+                      <td>{it.theme}</td>
+                      <td>{it.stage_label}</td>
+                      <td>
+                        <span className={`badge ${it.decision === "pass" ? "g" : "r"}`}>
+                          {it.decision === "pass" ? passText : "已拦截/已驳回"}
+                        </span>
+                      </td>
+                      <td>{it.reason || "通过检查，已生成商品包，待人工确认上架。"}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -349,6 +546,54 @@ export function ApprovalPage({
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {detailItem && (
+        <ProductDetailDrawer
+          item={detailItem}
+          intakeTask={detailIntakeTask}
+          approvalRecord={detailRecord}
+          citations={citations}
+          assignments={assignments}
+          publishEntries={publishEntries}
+          onClose={closeDetail}
+          onApprove={detailItem.decision === "hold" ? handleApproveFromDrawer : undefined}
+          queueInfo={
+            detailQueueIdx >= 0
+              ? { index: detailQueueIdx, total: held.length }
+              : null
+          }
+        />
+      )}
+
+      {batchConfirmOpen && (
+        <div className="scrim" onClick={() => setBatchConfirmOpen(false)}>
+          <div className="modal" style={{ width: "min(480px, 100%)" }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="确认批量通过">
+            <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+              <h2 style={{ margin: 0, fontSize: 19 }}>确认批量通过</h2>
+              <button type="button" className="btn ghost" onClick={() => setBatchConfirmOpen(false)}>✕</button>
+            </div>
+            <p style={{ margin: "6px 0 10px", lineHeight: 1.65, color: "var(--ink)" }}>
+              即将批量通过当前筛选分类「<b>{currentCategoryLabel}</b>」下的 <b>{held.length} 款</b>待审批商品。高风险拦截款不会被包含。
+            </p>
+            <div className="alert-box muted" style={{ maxHeight: 120, overflowY: "auto" }}>
+              <b>涉及款号：</b>{held.map((i) => i.id).join("、")}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
+              <button type="button" className="btn ghost" onClick={() => setBatchConfirmOpen(false)}>取消</button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  onBatchApprove?.(held.map((i) => i.id), "通过");
+                  setBatchConfirmOpen(false);
+                }}
+              >
+                确认通过 {held.length} 款
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

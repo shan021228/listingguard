@@ -65,7 +65,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
   const [selected, setSelected] = useState<KanbanCard | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editPrice, setEditPrice] = useState("");
-  const [editStage, setEditStage] = useState<IntakeTask["stage"]>("已导出");
+  const [editStage, setEditStage] = useState<IntakeTask["stage"]>("待上架");
   const [editStores, setEditStores] = useState<string[]>([]);
 
   const openCard = (card: KanbanCard) => {
@@ -73,7 +73,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
     if (card.isIntake) {
       setEditTitle(card.title || card.id);
       setEditPrice(card.priceYuan ? String(card.priceYuan) : "28");
-      setEditStage(card.col === "已拦截" ? "已拦截" : card.col === "人工审批" ? "人工审批" : "已导出");
+      setEditStage(card.col === "已拦截" ? "已拦截" : card.col === "人工审批" ? "人工审批" : "待上架");
       setEditStores(card.stores && card.stores.length ? [...card.stores] : [...ALL_STORES]);
     }
   };
@@ -442,7 +442,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
                     <div className="field-wrap">
                       <label className="field-lbl">最终状态</label>
                       <select className="text-input rect-input" value={editStage} onChange={(e) => setEditStage(e.target.value as IntakeTask["stage"])}>
-                        <option value="已导出">待上架（已通过）</option>
+                        <option value="待上架">待上架（已通过）</option>
                         <option value="已上架">已上架</option>
                         <option value="人工审批">退回人工审批</option>
                         <option value="已拦截">已拦截（下架）</option>
@@ -497,12 +497,12 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
                       stores: editStores,
                     });
                     setSelected(null);
-                    if (editStage === "已导出" && target && onOpenShop) {
+                    if (editStage === "待上架" && target && onOpenShop) {
                       onOpenShop(target);
                     }
                   }}
                 >
-                  {editStage === "已导出" ? "保存并查看店铺 →" : "保存修改"}
+                  {editStage === "待上架" ? "保存并查看店铺 →" : "保存修改"}
                 </button>
               )}
               {selected.isHold && !selected.isIntake && (
