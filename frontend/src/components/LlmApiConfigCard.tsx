@@ -80,9 +80,13 @@ interface ProbeResult {
   message: string;
 }
 
-type FieldErrors = Partial<Record<"baseUrl" | "apiKey" | "textModel" | "visionModel" | "temperature" | "maxTokens" | "timeoutSec" | "retryCount", string>>;
+type FieldErrors = Partial<
+  Record<
+    "baseUrl" | "apiKey" | "textModel" | "visionModel" | "temperature" | "maxTokens" | "timeoutSec" | "retryCount",
+    string
+  >
+>;
 
-// Tiny 1x1 PNG used strictly to verify the vision model accepts image_url input
 const TINY_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -112,9 +116,13 @@ function classifyFetchError(err: unknown, status?: number, bodyText?: string): s
   return "连接失败：请检查网络、Base URL 与模型名称后重试。";
 }
 
-async function probeModel(
-  cfg: { baseUrl: string; apiKey: string; model: string; timeoutSec: number; isVision: boolean }
-): Promise<ProbeResult> {
+async function probeModel(cfg: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutSec: number;
+  isVision: boolean;
+}): Promise<ProbeResult> {
   const start = performance.now();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), Math.max(3, cfg.timeoutSec) * 1000);
@@ -206,6 +214,8 @@ export function LlmApiConfigCard({
   onClearKey,
   onNotify,
 }: Props) {
+  const [modalOpen, setModalOpen] = useState(false);
+
   const [provider, setProvider] = useState<LlmProviderPresetId>(activeConfig?.provider ?? "deepseek");
   const [baseUrl, setBaseUrl] = useState(activeConfig?.baseUrl ?? "https://api.deepseek.com/v1");
   const [apiKey, setApiKey] = useState(activeConfig?.apiKey ?? "");
@@ -229,6 +239,24 @@ export function LlmApiConfigCard({
   const [confirmMode, setConfirmMode] = useState<"reset" | "clearKey" | null>(null);
 
   const fieldRefs = useRef<Partial<Record<keyof FieldErrors, HTMLInputElement | null>>>({});
+
+  // Lock background scroll and listen for Esc while dialog is open
+  useEffect(() => {
+    if (!modalOpen && !confirmMode) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (confirmMode) setConfirmMode(null);
+        else setModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [modalOpen, confirmMode]);
 
   useEffect(() => {
     if (!toast) return;
@@ -355,7 +383,7 @@ export function LlmApiConfigCard({
     setShowKey(false);
     onSaveActive(nextCfg);
     onNotify?.();
-    setToast(rememberDevice ? "已保存并启用（已按你的选择记住此设备）" : "已保存并启用（仅当前会话有效，刷新清除密钥）");
+    setModalOpen(false);
   };
 
   const handlePasteKey = async () => {
@@ -417,333 +445,378 @@ export function LlmApiConfigCard({
     setToast("已清除 API Key 并停用用户配置");
   };
 
-  const activePresetLabel =
-    LLM_PRESETS.find((p) => p.id === (activeConfig?.provider ?? provider))?.label ?? "自定义";
+  const activeProviderLabel = activeConfig
+    ? LLM_PRESETS.find((p) => p.id === activeConfig.provider)?.label ?? "自定义"
+    : "DeepSeek";
   const currentPreset = LLM_PRESETS.find((p) => p.id === provider);
+  const displayTextModel = activeConfig?.textModel || defaultTextModel;
+  const displayVisionModel = activeConfig?.visionModel || defaultVisionModel;
 
   return (
-    <div className="glass set-card">
-      <div className="set-card-head">
-        <h2>大模型 API 配置</h2>
-        <span className={`badge ${activeConfig ? "g" : "n"}`}>
-          {activeConfig ? "已启用自定义" : "演示默认"}
-        </span>
-      </div>
-
-      {/* Active summary strip */}
-      <div className="llm-status-strip">
-        <div>
-          <span className="kv-k">当前生效配置</span>
-          <div style={{ fontSize: 13, fontWeight: 700, marginTop: 2 }}>
-            {activeConfig ? (
-              <>
-                {activePresetLabel} · 文本 <code>{activeConfig.textModel}</code> · 视觉 <code>{activeConfig.visionModel}</code> · 密钥{" "}
-                <code>{maskApiKey(activeConfig.apiKey)}</code>
-              </>
-            ) : (
-              <>
-                系统演示默认 · 文本 <code>{defaultTextModel}</code> · 视觉 <code>{defaultVisionModel}</code>
-              </>
-            )}
-          </div>
-        </div>
-        <span className={`badge ${activeConfig ? "g" : "b"}`}>
-          {activeConfig ? "连接已验证" : "未启用自定义"}
-        </span>
-      </div>
-
-      <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
-        {/* 服务商预设 */}
-        <div className="field-wrap">
-          <label className="field-lbl" htmlFor="llm-provider">服务商预设</label>
-          <select
-            id="llm-provider"
-            className="set-select"
-            style={{ width: "100%", padding: "9px 12px" }}
-            value={provider}
-            onChange={(e) => handlePresetChange(e.target.value as LlmProviderPresetId)}
-          >
-            {LLM_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>{p.label}</option>
-            ))}
-          </select>
-        </div>
-
-        {/* Base URL */}
-        <div className="field-wrap">
-          <label className="field-lbl" htmlFor="llm-base-url">Base URL<i>*</i></label>
-          <input
-            id="llm-base-url"
-            ref={(el) => { fieldRefs.current.baseUrl = el; }}
-            className={`text-input rect-input${errors.baseUrl ? " invalid" : ""}`}
-            type="url"
-            value={baseUrl}
-            onChange={(e) => {
-              setBaseUrl(e.target.value);
-              setErrors((p) => ({ ...p, baseUrl: undefined }));
-            }}
-            placeholder="https://api.deepseek.com/v1"
-          />
-          {errors.baseUrl && <span className="field-err">{errors.baseUrl}</span>}
-        </div>
-
-        {/* API Key */}
-        <div className="field-wrap">
-          <div className="pill-row" style={{ justifyContent: "space-between" }}>
-            <label className="field-lbl" htmlFor="llm-api-key">API Key<i>*</i></label>
-            {activeConfig?.apiKey && (
-              <span style={{ fontSize: 11.5, color: "var(--green)", fontWeight: 700 }}>
-                已保存：{maskApiKey(activeConfig.apiKey)}
-              </span>
-            )}
-          </div>
-          <div className="llm-key-row">
-            <input
-              id="llm-api-key"
-              ref={(el) => { fieldRefs.current.apiKey = el; }}
-              className={`text-input rect-input${errors.apiKey ? " invalid" : ""}`}
-              type={showKey ? "text" : "password"}
-              autoComplete="off"
-              spellCheck={false}
-              value={apiKey}
-              onChange={(e) => {
-                setApiKey(e.target.value);
-                setErrors((p) => ({ ...p, apiKey: undefined }));
-              }}
-              placeholder="sk-..."
-            />
-            <button type="button" className="btn ghost llm-key-btn" onClick={() => setShowKey((v) => !v)}>
-              {showKey ? "隐藏" : "显示"}
-            </button>
-            <button type="button" className="btn ghost llm-key-btn" onClick={handlePasteKey}>
-              粘贴
-            </button>
-            <button
-              type="button"
-              className="btn ghost llm-key-btn"
-              onClick={() => {
-                setApiKey("");
-                setErrors((p) => ({ ...p, apiKey: undefined }));
-              }}
-            >
-              清空
-            </button>
-          </div>
-          {errors.apiKey && <span className="field-err">{errors.apiKey}</span>}
-        </div>
-
-        {/* Text & Vision models */}
-        <div className="llm-two-col">
-          <div className="field-wrap">
-            <label className="field-lbl" htmlFor="llm-text-model">文本模型<i>*</i></label>
-            <input
-              id="llm-text-model"
-              ref={(el) => { fieldRefs.current.textModel = el; }}
-              className={`text-input rect-input${errors.textModel ? " invalid" : ""}`}
-              type="text"
-              value={textModel}
-              onChange={(e) => {
-                setTextModel(e.target.value);
-                setErrors((p) => ({ ...p, textModel: undefined }));
-              }}
-              placeholder={currentPreset?.textHint || "DeepSeek-V4-Flash"}
-            />
-            {errors.textModel && <span className="field-err">{errors.textModel}</span>}
-          </div>
-          <div className="field-wrap">
-            <label className="field-lbl" htmlFor="llm-vision-model">视觉模型<i>*</i></label>
-            <input
-              id="llm-vision-model"
-              ref={(el) => { fieldRefs.current.visionModel = el; }}
-              className={`text-input rect-input${errors.visionModel ? " invalid" : ""}`}
-              type="text"
-              value={visionModel}
-              onChange={(e) => {
-                setVisionModel(e.target.value);
-                setErrors((p) => ({ ...p, visionModel: undefined }));
-              }}
-              placeholder={currentPreset?.visionHint || "Qwen3.6-35B-A3B"}
-            />
-            {errors.visionModel && <span className="field-err">{errors.visionModel}</span>}
-          </div>
-        </div>
-
-        {/* Embedding model (optional) */}
-        <div className="field-wrap">
-          <label className="field-lbl" htmlFor="llm-embed-model">Embedding 模型（选填）</label>
-          <input
-            id="llm-embed-model"
-            className="text-input rect-input"
-            type="text"
-            value={embeddingModel}
-            onChange={(e) => setEmbeddingModel(e.target.value)}
-            placeholder="留空则沿用本地 bge 或系统默认"
-          />
-          <span style={{ fontSize: 11.5, color: "var(--faint)", fontWeight: 700 }}>
-            当前来源：{embeddingModel.trim() ? `自定义（${embeddingModel.trim()}）` : "本地 bge / 系统默认"}
+    <>
+      {/* 规则网格中的等高摘要卡（整卡可点击，键盘 Enter 打开） */}
+      <button
+        type="button"
+        className="glass set-grid-card set-api-card"
+        onClick={() => setModalOpen(true)}
+        aria-label="打开大模型 API 配置弹窗"
+      >
+        <div className="set-card-head">
+          <h2>大模型 API 配置</h2>
+          <span className={`badge ${activeConfig ? "g" : "n"}`}>
+            {activeConfig ? "已启用自定义" : "未自定义"}
           </span>
         </div>
 
-        {/* Advanced params */}
-        <div>
-          <button
-            type="button"
-            className="pick-chip"
-            onClick={() => setAdvOpen((v) => !v)}
-          >
-            高级参数 {advOpen ? "▴" : "▾"}
-          </button>
-          {advOpen && (
-            <div className="llm-two-col" style={{ marginTop: 10 }}>
-              <div className="field-wrap">
-                <label className="field-lbl" htmlFor="llm-temp">温度（0–2）</label>
-                <input
-                  id="llm-temp"
-                  ref={(el) => { fieldRefs.current.temperature = el; }}
-                  className={`text-input rect-input${errors.temperature ? " invalid" : ""}`}
-                  type="number"
-                  step="0.1"
-                  min={0}
-                  max={2}
-                  value={temperature}
-                  onChange={(e) => { setTemperature(e.target.value); setErrors((p) => ({ ...p, temperature: undefined })); }}
-                />
-                {errors.temperature && <span className="field-err">{errors.temperature}</span>}
-              </div>
-              <div className="field-wrap">
-                <label className="field-lbl" htmlFor="llm-max-tokens">最大输出 Token</label>
-                <input
-                  id="llm-max-tokens"
-                  ref={(el) => { fieldRefs.current.maxTokens = el; }}
-                  className={`text-input rect-input${errors.maxTokens ? " invalid" : ""}`}
-                  type="number"
-                  step="1"
-                  min={1}
-                  max={128000}
-                  value={maxTokens}
-                  onChange={(e) => { setMaxTokens(e.target.value); setErrors((p) => ({ ...p, maxTokens: undefined })); }}
-                />
-                {errors.maxTokens && <span className="field-err">{errors.maxTokens}</span>}
-              </div>
-              <div className="field-wrap">
-                <label className="field-lbl" htmlFor="llm-timeout">请求超时（秒）</label>
-                <input
-                  id="llm-timeout"
-                  ref={(el) => { fieldRefs.current.timeoutSec = el; }}
-                  className={`text-input rect-input${errors.timeoutSec ? " invalid" : ""}`}
-                  type="number"
-                  step="1"
-                  min={3}
-                  max={300}
-                  value={timeoutSec}
-                  onChange={(e) => { setTimeoutSec(e.target.value); setErrors((p) => ({ ...p, timeoutSec: undefined })); }}
-                />
-                {errors.timeoutSec && <span className="field-err">{errors.timeoutSec}</span>}
-              </div>
-              <div className="field-wrap">
-                <label className="field-lbl" htmlFor="llm-retry">失败重试次数</label>
-                <input
-                  id="llm-retry"
-                  ref={(el) => { fieldRefs.current.retryCount = el; }}
-                  className={`text-input rect-input${errors.retryCount ? " invalid" : ""}`}
-                  type="number"
-                  step="1"
-                  min={0}
-                  max={5}
-                  value={retryCount}
-                  onChange={(e) => { setRetryCount(e.target.value); setErrors((p) => ({ ...p, retryCount: undefined })); }}
-                />
-                {errors.retryCount && <span className="field-err">{errors.retryCount}</span>}
-              </div>
-            </div>
+        <div className="set-api-icon" aria-hidden="true">AI</div>
+
+        <div className="set-api-status">
+          {activeConfig ? "自定义已连接" : "演示默认"}
+        </div>
+
+        <div className="set-api-meta">
+          <div>服务商：{activeProviderLabel}</div>
+          <div>文本模型：{displayTextModel}</div>
+          <div>视觉模型：{displayVisionModel}</div>
+          {activeConfig?.apiKey && (
+            <div>API Key：{maskApiKey(activeConfig.apiKey)}</div>
           )}
         </div>
 
-        {/* Remember device option */}
-        <label className="llm-remember">
-          <input
-            type="checkbox"
-            checked={rememberDevice}
-            onChange={(e) => setRememberDevice(e.target.checked)}
-          />
-          <span>
-            <b>记住此设备</b>（默认关闭，刷新页面自动清除 API Key；开启后密钥将保存在本机浏览器，请勿在公共电脑使用）
-          </span>
-        </label>
+        <div className="set-api-open">
+          <span>点击配置</span>
+          <span aria-hidden="true" style={{ fontSize: 18 }}>›</span>
+        </div>
+      </button>
 
-        {/* Connection probe results */}
-        {(testing || textProbe || visionProbe) && (
-          <div className="llm-probe-box">
-            <div className="llm-probe-row">
-              <b>文本模型（{textModel || "未填"}）</b>
-              {testing && !textProbe ? (
-                <span className="badge b">测试中…</span>
-              ) : textProbe ? (
-                <span className={`badge ${textProbe.ok ? "g" : "r"}`}>
-                  {textProbe.ok ? `成功 · ${textProbe.ms}ms` : `失败 · ${textProbe.ms}ms`}
-                </span>
-              ) : null}
-              {textProbe && <div className="llm-probe-msg">{textProbe.message}</div>}
+      {/* 居中配置弹窗（Portal 到 body，Esc 关闭，背景不可滚动） */}
+      {modalOpen &&
+        createPortal(
+          <div
+            className="drawer-scrim"
+            style={{ zIndex: 140 }}
+            onClick={() => setModalOpen(false)}
+            role="presentation"
+          >
+            <div
+              className="llm-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label="大模型 API 配置"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="llm-dialog-head">
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 20 }}>大模型 API 配置</h2>
+                  <div className="ssub" style={{ marginTop: 4 }}>
+                    {activeConfig
+                      ? `已启用自定义 · ${activeProviderLabel} · ${maskApiKey(activeConfig.apiKey)}`
+                      : "演示默认 · 未自定义"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="llm-close-btn"
+                  aria-label="关闭弹窗"
+                  onClick={() => setModalOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="llm-dialog-body">
+                {/* 服务商预设 */}
+                <div className="field-wrap">
+                  <label className="field-lbl" htmlFor="llm-provider">服务商预设</label>
+                  <select
+                    id="llm-provider"
+                    className="set-select"
+                    style={{ width: "100%", padding: "10px 12px" }}
+                    value={provider}
+                    onChange={(e) => handlePresetChange(e.target.value as LlmProviderPresetId)}
+                  >
+                    {LLM_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Base URL */}
+                <div className="field-wrap">
+                  <label className="field-lbl" htmlFor="llm-base-url">Base URL<i>*</i></label>
+                  <input
+                    id="llm-base-url"
+                    ref={(el) => { fieldRefs.current.baseUrl = el; }}
+                    className={`text-input rect-input${errors.baseUrl ? " invalid" : ""}`}
+                    type="url"
+                    value={baseUrl}
+                    onChange={(e) => {
+                      setBaseUrl(e.target.value);
+                      setErrors((p) => ({ ...p, baseUrl: undefined }));
+                    }}
+                    placeholder="https://api.deepseek.com/v1"
+                  />
+                  {errors.baseUrl && <span className="field-err">{errors.baseUrl}</span>}
+                </div>
+
+                {/* API Key */}
+                <div className="field-wrap">
+                  <div className="pill-row" style={{ justifyContent: "space-between" }}>
+                    <label className="field-lbl" htmlFor="llm-api-key">API Key<i>*</i></label>
+                    {activeConfig?.apiKey && (
+                      <span style={{ fontSize: 11.5, color: "var(--green)", fontWeight: 700 }}>
+                        已保存：{maskApiKey(activeConfig.apiKey)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="llm-key-row">
+                    <input
+                      id="llm-api-key"
+                      ref={(el) => { fieldRefs.current.apiKey = el; }}
+                      className={`text-input rect-input${errors.apiKey ? " invalid" : ""}`}
+                      type={showKey ? "text" : "password"}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={apiKey}
+                      onChange={(e) => {
+                        setApiKey(e.target.value);
+                        setErrors((p) => ({ ...p, apiKey: undefined }));
+                      }}
+                      placeholder="sk-..."
+                    />
+                    <button type="button" className="btn ghost llm-key-btn" onClick={() => setShowKey((v) => !v)}>
+                      {showKey ? "隐藏" : "显示"}
+                    </button>
+                    <button type="button" className="btn ghost llm-key-btn" onClick={handlePasteKey}>
+                      粘贴
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost llm-key-btn"
+                      onClick={() => {
+                        setApiKey("");
+                        setErrors((p) => ({ ...p, apiKey: undefined }));
+                      }}
+                    >
+                      清空
+                    </button>
+                  </div>
+                  {errors.apiKey && <span className="field-err">{errors.apiKey}</span>}
+                </div>
+
+                {/* Text & Vision models */}
+                <div className="llm-two-col">
+                  <div className="field-wrap">
+                    <label className="field-lbl" htmlFor="llm-text-model">文本模型<i>*</i></label>
+                    <input
+                      id="llm-text-model"
+                      ref={(el) => { fieldRefs.current.textModel = el; }}
+                      className={`text-input rect-input${errors.textModel ? " invalid" : ""}`}
+                      type="text"
+                      value={textModel}
+                      onChange={(e) => {
+                        setTextModel(e.target.value);
+                        setErrors((p) => ({ ...p, textModel: undefined }));
+                      }}
+                      placeholder={currentPreset?.textHint || "DeepSeek-V4-Flash"}
+                    />
+                    {errors.textModel && <span className="field-err">{errors.textModel}</span>}
+                  </div>
+                  <div className="field-wrap">
+                    <label className="field-lbl" htmlFor="llm-vision-model">视觉模型<i>*</i></label>
+                    <input
+                      id="llm-vision-model"
+                      ref={(el) => { fieldRefs.current.visionModel = el; }}
+                      className={`text-input rect-input${errors.visionModel ? " invalid" : ""}`}
+                      type="text"
+                      value={visionModel}
+                      onChange={(e) => {
+                        setVisionModel(e.target.value);
+                        setErrors((p) => ({ ...p, visionModel: undefined }));
+                      }}
+                      placeholder={currentPreset?.visionHint || "Qwen3.6-35B-A3B"}
+                    />
+                    {errors.visionModel && <span className="field-err">{errors.visionModel}</span>}
+                  </div>
+                </div>
+
+                {/* Embedding model */}
+                <div className="field-wrap">
+                  <label className="field-lbl" htmlFor="llm-embed-model">Embedding 模型（选填）</label>
+                  <input
+                    id="llm-embed-model"
+                    className="text-input rect-input"
+                    type="text"
+                    value={embeddingModel}
+                    onChange={(e) => setEmbeddingModel(e.target.value)}
+                    placeholder="留空则沿用本地 bge 或系统默认"
+                  />
+                  <span style={{ fontSize: 11.5, color: "var(--faint)", fontWeight: 700 }}>
+                    当前来源：{embeddingModel.trim() ? `自定义（${embeddingModel.trim()}）` : "本地 bge / 系统默认"}
+                  </span>
+                </div>
+
+                {/* Advanced params */}
+                <div>
+                  <button
+                    type="button"
+                    className="pick-chip"
+                    onClick={() => setAdvOpen((v) => !v)}
+                  >
+                    高级参数 {advOpen ? "▴" : "▾"}
+                  </button>
+                  {advOpen && (
+                    <div className="llm-two-col" style={{ marginTop: 10 }}>
+                      <div className="field-wrap">
+                        <label className="field-lbl" htmlFor="llm-temp">温度（0–2）</label>
+                        <input
+                          id="llm-temp"
+                          ref={(el) => { fieldRefs.current.temperature = el; }}
+                          className={`text-input rect-input${errors.temperature ? " invalid" : ""}`}
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          max={2}
+                          value={temperature}
+                          onChange={(e) => { setTemperature(e.target.value); setErrors((p) => ({ ...p, temperature: undefined })); }}
+                        />
+                        {errors.temperature && <span className="field-err">{errors.temperature}</span>}
+                      </div>
+                      <div className="field-wrap">
+                        <label className="field-lbl" htmlFor="llm-max-tokens">最大输出 Token</label>
+                        <input
+                          id="llm-max-tokens"
+                          ref={(el) => { fieldRefs.current.maxTokens = el; }}
+                          className={`text-input rect-input${errors.maxTokens ? " invalid" : ""}`}
+                          type="number"
+                          step="1"
+                          min={1}
+                          max={128000}
+                          value={maxTokens}
+                          onChange={(e) => { setMaxTokens(e.target.value); setErrors((p) => ({ ...p, maxTokens: undefined })); }}
+                        />
+                        {errors.maxTokens && <span className="field-err">{errors.maxTokens}</span>}
+                      </div>
+                      <div className="field-wrap">
+                        <label className="field-lbl" htmlFor="llm-timeout">请求超时（秒）</label>
+                        <input
+                          id="llm-timeout"
+                          ref={(el) => { fieldRefs.current.timeoutSec = el; }}
+                          className={`text-input rect-input${errors.timeoutSec ? " invalid" : ""}`}
+                          type="number"
+                          step="1"
+                          min={3}
+                          max={300}
+                          value={timeoutSec}
+                          onChange={(e) => { setTimeoutSec(e.target.value); setErrors((p) => ({ ...p, timeoutSec: undefined })); }}
+                        />
+                        {errors.timeoutSec && <span className="field-err">{errors.timeoutSec}</span>}
+                      </div>
+                      <div className="field-wrap">
+                        <label className="field-lbl" htmlFor="llm-retry">失败重试次数</label>
+                        <input
+                          id="llm-retry"
+                          ref={(el) => { fieldRefs.current.retryCount = el; }}
+                          className={`text-input rect-input${errors.retryCount ? " invalid" : ""}`}
+                          type="number"
+                          step="1"
+                          min={0}
+                          max={5}
+                          value={retryCount}
+                          onChange={(e) => { setRetryCount(e.target.value); setErrors((p) => ({ ...p, retryCount: undefined })); }}
+                        />
+                        {errors.retryCount && <span className="field-err">{errors.retryCount}</span>}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Remember device */}
+                <label className="llm-remember">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                  />
+                  <span>
+                    <b>记住此设备</b>（默认关闭，刷新页面自动清除 API Key；开启后密钥将保存在本机浏览器，请勿在公共电脑使用）
+                  </span>
+                </label>
+
+                {/* Probe results */}
+                {(testing || textProbe || visionProbe) && (
+                  <div className="llm-probe-box">
+                    <div className="llm-probe-row">
+                      <b>文本模型（{textModel || "未填"}）</b>
+                      {testing && !textProbe ? (
+                        <span className="badge b">测试中…</span>
+                      ) : textProbe ? (
+                        <span className={`badge ${textProbe.ok ? "g" : "r"}`}>
+                          {textProbe.ok ? `成功 · ${textProbe.ms}ms` : `失败 · ${textProbe.ms}ms`}
+                        </span>
+                      ) : null}
+                      {textProbe && <div className="llm-probe-msg">{textProbe.message}</div>}
+                    </div>
+                    <div className="llm-probe-row">
+                      <b>视觉模型（{visionModel || "未填"}）</b>
+                      {testing && !visionProbe ? (
+                        <span className="badge b">测试中…</span>
+                      ) : visionProbe ? (
+                        <span className={`badge ${visionProbe.ok ? "g" : "r"}`}>
+                          {visionProbe.ok ? `成功 · ${visionProbe.ms}ms` : `失败 · ${visionProbe.ms}ms`}
+                        </span>
+                      ) : null}
+                      {visionProbe && <div className="llm-probe-msg">{visionProbe.message}</div>}
+                    </div>
+                  </div>
+                )}
+
+                {toast && <div className="alert-box muted" role="status">{toast}</div>}
+              </div>
+
+              <div className="llm-dialog-actions">
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setConfirmMode("clearKey")}
+                  disabled={!apiKey && !activeConfig}
+                >
+                  清除 API Key
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setConfirmMode("reset")}
+                >
+                  恢复默认
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={testing}
+                  onClick={handleTestConnection}
+                >
+                  {testing ? "测试中…" : "测试连接"}
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={!testPassedForCurrent || testing}
+                  onClick={handleSaveEnable}
+                  title={!testPassedForCurrent ? "请先测试连接并确保文本与视觉模型均通过" : undefined}
+                >
+                  保存并启用
+                </button>
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--faint)", lineHeight: 1.45, marginTop: 10 }}>
+                安全说明：浏览器直连你填写的服务商，API Key 不会写入代码仓库、日志、错误提示或 URL。变更仅对新的上新任务生效，运行中的任务不中途切换模型。
+              </div>
             </div>
-            <div className="llm-probe-row">
-              <b>视觉模型（{visionModel || "未填"}）</b>
-              {testing && !visionProbe ? (
-                <span className="badge b">测试中…</span>
-              ) : visionProbe ? (
-                <span className={`badge ${visionProbe.ok ? "g" : "r"}`}>
-                  {visionProbe.ok ? `成功 · ${visionProbe.ms}ms` : `失败 · ${visionProbe.ms}ms`}
-                </span>
-              ) : null}
-              {visionProbe && <div className="llm-probe-msg">{visionProbe.message}</div>}
-            </div>
-          </div>
+          </div>,
+          document.body
         )}
 
-        {toast && <div className="alert-box muted" role="status">{toast}</div>}
-
-        {/* Action buttons */}
-        <div className="set-foot" style={{ marginTop: 4 }}>
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => setConfirmMode("clearKey")}
-            disabled={!apiKey && !activeConfig}
-          >
-            清除 API Key
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => setConfirmMode("reset")}
-          >
-            恢复默认
-          </button>
-          <div className="pill-row" style={{ marginLeft: "auto" }}>
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={testing}
-              onClick={handleTestConnection}
-            >
-              {testing ? "测试中…" : "测试连接"}
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={!testPassedForCurrent || testing}
-              onClick={handleSaveEnable}
-              title={!testPassedForCurrent ? "请先测试连接并确保文本与视觉模型均通过" : undefined}
-            >
-              保存并启用
-            </button>
-          </div>
-        </div>
-        <div style={{ fontSize: 11.5, color: "var(--faint)", lineHeight: 1.5 }}>
-          安全说明：请求由浏览器直连你填写的服务商，API Key 不会写入代码仓库、日志、错误提示或 URL。配置变更仅对新的上新任务生效，运行中的批次保持原模型口径。
-        </div>
-      </div>
-
-      {/* Confirm modals */}
+      {/* Confirm modal */}
       {confirmMode &&
         createPortal(
           <div className="drawer-scrim" style={{ zIndex: 160 }} onClick={() => setConfirmMode(null)}>
@@ -778,6 +851,6 @@ export function LlmApiConfigCard({
           </div>,
           document.body
         )}
-    </div>
+    </>
   );
 }
