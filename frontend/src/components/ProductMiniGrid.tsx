@@ -40,10 +40,10 @@ export function ProductMiniGrid({
                 <div className="pc-line1">
                   <b>{it.id}</b>
                   <span
-                    className={`badge ${it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`}
+                    className={`badge ${it.in_season_pool ? "b" : it.decision === "pass" ? "g" : it.decision === "block" ? "r" : "a"}`}
                     style={{ fontSize: 10.5, padding: "2px 8px" }}
                   >
-                    {it.decision === "pass" ? "待上架" : it.decision === "block" ? "已拦截" : "待人工"}
+                    {it.in_season_pool ? "季节待上架" : it.decision === "pass" ? "待上架" : it.decision === "block" ? "已拦截" : "待人工"}
                   </span>
                 </div>
                 <div className="pc-line2">{it.theme || "通用"} · {it.style || "常规"}</div>

@@ -32,7 +32,7 @@ export function LibraryPage({
   onInspectProduct,
 }: {
   items: ProductItem[];
-  initialFilter: "all" | "pass" | "block" | "hold";
+  initialFilter: "all" | "pass" | "block" | "hold" | "season";
   publishEntries?: Record<string, StorePublishEntry>;
   onRequestPublish?: (items: ProductItem[]) => void;
   onInspectProduct: (item: ProductItem, opts?: { allowPublish?: boolean }) => void;

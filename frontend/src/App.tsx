@@ -43,7 +43,7 @@ const STAGE_ORDER: IntakeTask["stage"][] = ["合规预检", "类目属性", "定
 export function App() {
   const [data, setData] = useState<BootstrapData | null>(null);
   const [active, setActive] = useState<ModuleId>("workbench");
-  const [libFilter, setLibFilter] = useState<"all" | "pass" | "block" | "hold">("all");
+  const [libFilter, setLibFilter] = useState<"all" | "pass" | "block" | "hold" | "season">("all");
   const [approvals, setApprovals] = useState<Record<string, DemoApprovalRecord>>({});
   const [offSeasonPromoted, setOffSeasonPromoted] = useState<Record<string, boolean>>({});
   const [intakeTasks, setIntakeTasks] = useState<IntakeTask[]>([]);

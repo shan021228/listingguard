@@ -15,13 +15,13 @@ interface ChatMsg {
 interface Props {
   items: ProductItem[];
   shops: ShopCard[];
-  counts: { exported: number; published?: number; blocked: number; held: number };
+  counts: { exported: number; published?: number; blocked: number; held: number; seasonPool?: number };
   hasDecisions: boolean;
   onApprove: (id: string, result: "通过" | "驳回") => void;
   onResetApprovals: () => void;
   onCreateTasks: (tasks: IntakeTask[]) => void;
   onOpenShop: (shopId: string) => void;
-  onJumpFilter: (filter: "pass" | "block" | "hold") => void;
+  onJumpFilter: (filter: "pass" | "block" | "hold" | "season") => void;
   onNavigate: (mod: ModuleId) => void;
   onInspectProduct: (item: ProductItem) => void;
 }
@@ -55,9 +55,10 @@ export function WorkbenchPage({
   const [upPreview, setUpPreview] = useState<string | null>(null);
   const [upTip, setUpTip] = useState<string | null>(null);
   const [pipeFilter, setPipeFilter] = useState<string | null>(null);
-  const [todayFilter, setTodayFilter] = useState<"pass" | "block" | "hold" | null>(null);
+  const [todayFilter, setTodayFilter] = useState<"pass" | "block" | "hold" | "season" | null>(null);
 
   const published = counts.published ?? 0;
+  const seasonPool = counts.seasonPool ?? 0;
   const total = items.length;
   const doneCount = counts.exported + published + counts.blocked;
   const progPct = total ? (100 * doneCount) / total : 0;
@@ -627,7 +628,7 @@ export function WorkbenchPage({
             </div>
             {hasDecisions && (
               <button className="btn ghost" style={{ padding: "6px 14px", fontSize: 12.5 }} onClick={onResetApprovals}>
-                重置恢复 18/24/8
+                重置恢复基线
               </button>
             )}
           </div>
@@ -687,7 +688,7 @@ export function WorkbenchPage({
 
         <div className="glass" style={{ padding: 22 }}>
           <h2 style={{ margin: "0 0 14px", fontSize: 18, fontWeight: 800 }}>今日成果</h2>
-          <div className="today-metrics" style={{ gridTemplateColumns: published > 0 ? "repeat(4, 1fr)" : "repeat(3, 1fr)" }}>
+          <div className="today-metrics" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
             <button
               type="button"
               className={`today-tile-btn${todayFilter === "pass" ? " active" : ""}`}
@@ -696,12 +697,6 @@ export function WorkbenchPage({
               <div className="tv" style={{ color: "var(--green)" }}><CountUp value={counts.exported} /></div>
               <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>待上架</div>
             </button>
-            {published > 0 && (
-              <div className="today-tile" style={{ border: "1.5px solid rgba(91,91,214,.35)", background: "rgba(238,234,255,.55)" }}>
-                <div className="tv" style={{ color: "var(--blue)" }}><CountUp value={published} /></div>
-                <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>已上架</div>
-              </div>
-            )}
             <button
               type="button"
               className={`today-tile-btn${todayFilter === "block" ? " active" : ""}`}
@@ -718,23 +713,52 @@ export function WorkbenchPage({
               <div className="tv" style={{ color: "var(--amber)" }}><CountUp value={counts.held} /></div>
               <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>待人工</div>
             </button>
+            <button
+              type="button"
+              className={`today-tile-btn${todayFilter === "season" ? " active" : ""}`}
+              onClick={() => setTodayFilter((p) => (p === "season" ? null : "season"))}
+            >
+              <div className="tv" style={{ color: "#2563eb" }}><CountUp value={seasonPool} /></div>
+              <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>季节待上架</div>
+            </button>
+            {published > 0 && (
+              <div className="today-tile" style={{ gridColumn: "1 / -1", border: "1.5px solid rgba(91,91,214,.35)", background: "rgba(238,234,255,.55)" }}>
+                <div className="tv" style={{ color: "var(--blue)" }}><CountUp value={published} /></div>
+                <div style={{ fontSize: 12.5, color: "var(--sub)", fontWeight: 800, marginTop: 4 }}>已上架</div>
+              </div>
+            )}
           </div>
           {todayFilter && (
             <ProductMiniGrid
-              title={`今日成果 · ${todayFilter === "pass" ? "待上架" : todayFilter === "block" ? "拦截侵权" : "待人工"}`}
-              items={items.filter((i) => i.decision === todayFilter)}
+              title={`今日成果 · ${
+                todayFilter === "pass"
+                  ? "待上架"
+                  : todayFilter === "block"
+                  ? "拦截侵权"
+                  : todayFilter === "season"
+                  ? "季节待上架"
+                  : "待人工"
+              }`}
+              items={
+                todayFilter === "season"
+                  ? items.filter((i) => Boolean(i.in_season_pool))
+                  : todayFilter === "hold"
+                  ? items.filter((i) => i.decision === "hold" && !i.in_season_pool)
+                  : items.filter((i) => i.decision === todayFilter)
+              }
               onClose={() => setTodayFilter(null)}
               onInspectProduct={onInspectProduct}
             />
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginTop: 18, paddingTop: 18, borderTop: "1px solid var(--line-soft)" }}>
-            <Donut blocked={counts.blocked} exported={counts.exported} published={published} held={counts.held} />
+            <Donut blocked={counts.blocked} exported={counts.exported} published={published} held={counts.held} seasonPool={seasonPool} />
             <div style={{ flex: 1, minWidth: 160, display: "grid", gap: 4 }}>
               {[
                 { key: "block" as const, label: "已拦截", val: counts.blocked, color: "#e03a2f" },
                 { key: "pass" as const, label: "待上架", val: counts.exported, color: "#1d9e57" },
                 ...(published > 0 ? [{ key: "pass" as const, label: "已上架", val: published, color: "#5b5bd6" }] : []),
                 { key: "hold" as const, label: "待人工", val: counts.held, color: "#e8a33d" },
+                { key: "season" as const, label: "季节待上架", val: seasonPool, color: "#60a5fa" },
               ].map((row) => (
                 <button key={row.label} className="legend-btn" onClick={() => onJumpFilter(row.key)}>
                   <i style={{ width: 10, height: 10, borderRadius: 3, background: row.color, display: "inline-block" }} />

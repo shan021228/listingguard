@@ -4,14 +4,15 @@ interface Props {
   blocked: number;
   exported: number;
   held: number;
+  seasonPool?: number;
   published?: number;
   size?: number;
   centerLabel?: string;
 }
 
-export function Donut({ blocked, exported, held, published = 0, size = 148, centerLabel = "本批款数" }: Props) {
+export function Donut({ blocked, exported, held, seasonPool = 0, published = 0, size = 148, centerLabel = "本批款数" }: Props) {
   const [hover, setHover] = useState<string | null>(null);
-  const sum = blocked + exported + published + held;
+  const sum = blocked + exported + published + held + seasonPool;
   const total = Math.max(1, sum);
   const r = 64;
   const c = 2 * Math.PI * r;
@@ -20,6 +21,7 @@ export function Donut({ blocked, exported, held, published = 0, size = 148, cent
     { key: "pass", val: exported, color: "#1d9e57" },
     ...(published > 0 ? [{ key: "published", val: published, color: "#5b5bd6" }] : []),
     { key: "hold", val: held, color: "#e8a33d" },
+    ...(seasonPool > 0 ? [{ key: "season", val: seasonPool, color: "#60a5fa" }] : []),
   ];
   let offset = 0;
 
