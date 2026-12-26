@@ -193,7 +193,7 @@ export function PublishModal({ candidates, skippedCount = 0, preferredStoresByPr
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
                       <img
-                        src={`/demo_images/${it.image_file}`}
+                        src={it.image_url || `/demo_images/${it.image_file}`}
                         alt={it.id}
                         style={{ width: 68, height: 48, objectFit: "contain", background: "#fff", borderRadius: 10, padding: 2, flex: "0 0 68px" }}
                       />

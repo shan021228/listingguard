@@ -21,6 +21,7 @@ interface KanbanCard {
   theme: string;
   store: string;
   image_file: string;
+  image_url?: string;
   statusText: string;
   statusCls: "g" | "r" | "a" | "b";
   dwell: string;
@@ -68,6 +69,9 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
   const [storeFilter, setStoreFilter] = useState<string>("全部店铺");
   const [stageFilter, setStageFilter] = useState<"全部" | ColKey>("全部");
   const [onlyStuck, setOnlyStuck] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [hideEmptyCols, setHideEmptyCols] = useState(false);
+  const [compactCols, setCompactCols] = useState(false);
   const [selected, setSelected] = useState<KanbanCard | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editPrice, setEditPrice] = useState("");
@@ -151,6 +155,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         theme: it.theme || "—",
         store,
         image_file: it.image_file,
+        image_url: it.image_url,
         statusText,
         statusCls,
         dwell: intake ? "刚刚" : dwellFor(it, idx),
@@ -186,15 +191,20 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
   }, [sheinMappings]);
 
   const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return cards.filter((c) => {
       if (storeFilter !== "全部店铺" && !c.store.includes(storeFilter) && c.store !== "全部6店") return false;
       if (stageFilter !== "全部" && c.col !== stageFilter) return false;
       if (onlyStuck && !c.stuck) return false;
       if (sheinFilter === "auditing" && !auditingIds.has(c.id)) return false;
       if (sheinFilter === "rejected" && !rejectedIds.has(c.id)) return false;
+      if (q) {
+        const hay = `${c.id} ${c.theme} ${c.title || ""} ${c.reason} ${c.store}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [cards, storeFilter, stageFilter, onlyStuck, sheinFilter, auditingIds, rejectedIds]);
+  }, [cards, storeFilter, stageFilter, onlyStuck, sheinFilter, auditingIds, rejectedIds, searchQuery]);
 
   const inProgressCount = counts.held;
   const readyCount = cards.filter((c) => c.col === "待上架").length;
@@ -291,28 +301,65 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
       {/* 折叠流程进度条：选品 / 合规预检 / 类目属性 / 定价打勾，人工审批高亮 */}
       <div className="glass tc-flow-bar">
         {[
-          { label: "选品", state: "done" },
-          { label: "合规预检", state: "done" },
-          { label: "类目属性", state: "done" },
-          { label: "定价", state: "done" },
-          { label: `人工审批 (${counts.held})`, state: "now" },
-          { label: `季节待上架 (${counts.seasonPool ?? 0})`, state: "end-g" },
-          { label: `待上架 (${readyCount})`, state: "end-g" },
-          { label: `已上架 (${publishedCount})`, state: "done" },
-          { label: `已拦截 (${counts.blocked})`, state: "end-r" },
+          { label: "选品", state: "done", col: null as ColKey | null },
+          { label: "合规预检", state: "done", col: null as ColKey | null },
+          { label: "类目属性", state: "done", col: null as ColKey | null },
+          { label: "定价", state: "done", col: null as ColKey | null },
+          { label: `人工审批 (${counts.held})`, state: "now", col: "人工审批" as ColKey },
+          { label: `季节待上架 (${counts.seasonPool ?? 0})`, state: "end-g", col: "季节待上架" as ColKey },
+          { label: `待上架 (${readyCount})`, state: "end-g", col: "待上架" as ColKey },
+          { label: `已上架 (${publishedCount})`, state: "done", col: "已上架" as ColKey },
+          { label: `已拦截 (${counts.blocked})`, state: "end-r", col: "已拦截" as ColKey },
         ].map((st, idx, arr) => (
           <div key={st.label} className="tc-flow-item">
-            <span className={`tc-flow-pill ${st.state}`}>
-              {st.state === "done" ? "✓ " : st.state === "now" ? "● " : ""}
-              {st.label}
-            </span>
+            {st.col ? (
+              <button
+                type="button"
+                className={`tc-flow-pill ${st.state}`}
+                style={{ cursor: "pointer", border: stageFilter === st.col ? "1.5px solid var(--blue)" : "none" }}
+                onClick={() => {
+                  setOnlyStuck(false);
+                  setStageFilter((p) => (p === st.col ? "全部" : st.col!));
+                }}
+              >
+                {st.state === "done" ? "✓ " : st.state === "now" ? "● " : ""}
+                {st.label}
+              </button>
+            ) : (
+              <span className={`tc-flow-pill ${st.state}`}>
+                {st.state === "done" ? "✓ " : st.state === "now" ? "● " : ""}
+                {st.label}
+              </span>
+            )}
             {idx < arr.length - 1 && <span className="tc-flow-arrow">→</span>}
           </div>
         ))}
       </div>
 
-      {/* 一行筛选：店铺下拉 + 阶段分段 + 显示款数 */}
+      {/* 一行筛选：搜索 + 店铺下拉 + 阶段分段 + 视图开关 + 显示款数 */}
       <div className="glass tc-filter-bar">
+        <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+          <input
+            type="text"
+            className="text-input rect-input"
+            style={{ width: 190, padding: "6px 26px 6px 10px", fontSize: 12.5 }}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="搜款号 / 主题 / 标题…"
+            aria-label="搜索任务"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="清空搜索"
+              style={{ position: "absolute", right: 6, border: 0, background: "transparent", cursor: "pointer", color: "var(--sub)", fontSize: 12, fontWeight: 800 }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
         <select
           className="tc-select"
           value={storeFilter}
@@ -352,6 +399,20 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
           >
             已驳回待修复 {rejectedIds.size}
           </button>
+          <button
+            type="button"
+            className={`pick-chip${compactCols ? " active" : ""}`}
+            onClick={() => setCompactCols((p) => !p)}
+          >
+            {compactCols ? "✓ 紧凑视图" : "紧凑视图"}
+          </button>
+          <button
+            type="button"
+            className={`pick-chip${hideEmptyCols ? " active" : ""}`}
+            onClick={() => setHideEmptyCols((p) => !p)}
+          >
+            {hideEmptyCols ? "✓ 隐藏空列" : "隐藏空列"}
+          </button>
         </div>
 
         <span className="tc-count-tag">
@@ -362,19 +423,23 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         </span>
       </div>
 
-      {/* 五列等宽看板（按阶段独立展示，季节待上架池不与人工审批混排） */}
+      {/* 五列等宽看板（按阶段独立展示，支持紧凑视图与隐藏空列） */}
       {(() => {
-        const displayCols = [
+        const allCols = [
           { key: "人工审批" as ColKey, color: "#e8a33d" },
           { key: "季节待上架" as ColKey, color: "#60a5fa" },
           { key: "待上架" as ColKey, color: "#129a52" },
           { key: "已上架" as ColKey, color: "#5b5bd6" },
           { key: "已拦截" as ColKey, color: "#e03a2f" },
         ];
+        const displayCols = hideEmptyCols
+          ? allCols.filter((c) => filtered.some((card) => card.col === c.key))
+          : allCols;
+        const minColPx = compactCols ? 220 : 276;
         return (
       <div
         className="tc-board-3"
-        style={{ gridTemplateColumns: `repeat(${displayCols.length}, minmax(276px, 1fr))` }}
+        style={{ gridTemplateColumns: `repeat(${Math.max(1, displayCols.length)}, minmax(${minColPx}px, 1fr))` }}
       >
         {displayCols.map((col) => {
           const colCards = filtered.filter((c) => c.col === col.key);
@@ -431,7 +496,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
                       }}
                     >
                       <div className="tc-card-3-top">
-                        <img src={`/demo_images/${card.image_file}`} alt={card.id} />
+                        <img src={card.image_url || `/demo_images/${card.image_file}`} alt={card.id} />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div className="tc-card-row" style={{ marginTop: 0 }}>
                             <span className="tc-code">{card.id}</span>
@@ -502,7 +567,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
               <button className="btn ghost" onClick={() => setSelected(null)}>✕</button>
             </div>
             <img
-              src={`/demo_images/${selected.image_file}`}
+              src={selected.image_url || `/demo_images/${selected.image_file}`}
               alt={selected.id}
               style={{ width: "100%", maxHeight: 240, objectFit: "contain", background: "#f6f4fc", borderRadius: 16, marginTop: 12 }}
             />

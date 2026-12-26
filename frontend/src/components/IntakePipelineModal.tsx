@@ -97,11 +97,34 @@ function hasSizeUnit(sizeStr?: string): boolean {
   return /(cm|mm|m|厘米|毫米|米|in|inch|寸|ft)/i.test(sizeStr);
 }
 
-function executeComplianceCheck(task: IntakeTask): { ok: boolean; holdReason?: string; reason: string } {
+export interface ComplianceRuleConfig {
+  ipBlacklist?: string[];
+  bannedWords?: string[];
+  whitelist?: string[];
+}
+
+export function executeComplianceCheck(
+  task: IntakeTask,
+  rules?: ComplianceRuleConfig
+): { ok: boolean; holdReason?: string; reason: string } {
   const hay = `${task.title} ${task.note} ${task.theme}`.toLowerCase();
-  const hit = IP_BLOCK_KEYWORDS.find((kw) => hay.includes(kw.toLowerCase()));
+  const whitelist = (rules?.whitelist ?? []).map((w) => w.trim().toLowerCase()).filter(Boolean);
+  const dynamicBlack = [
+    ...(rules?.ipBlacklist ?? []),
+    ...(rules?.bannedWords ?? []),
+  ]
+    .map((w) => w.trim())
+    .filter((w) => w && !whitelist.includes(w.toLowerCase()));
+  const allBlocked = Array.from(new Set([...IP_BLOCK_KEYWORDS, ...dynamicBlack]));
+  const hit = allBlocked.find((kw) => hay.includes(kw.toLowerCase()));
   if (hit) {
-    return { ok: false, reason: `命中高风险词「${hit}」，已拦截` };
+    const isBanned = (rules?.bannedWords ?? []).some((w) => w.toLowerCase() === hit.toLowerCase());
+    return {
+      ok: false,
+      reason: isBanned
+        ? `命中违禁词「${hit}」（来自设置规则），已拦截`
+        : `命中高风险词「${hit}」，已拦截`,
+    };
   }
   if (!hasSizeUnit(task.size)) {
     return { ok: true, holdReason: "尺寸单位待确认", reason: "尺寸单位待确认" };
@@ -172,7 +195,8 @@ export async function runRealIntakeBatch(
     onUpdate: (batch: PipelineBatchState) => void;
     onItemComplete: (task: IntakeTask) => void;
   },
-  isCancelled: () => boolean
+  isCancelled: () => boolean,
+  rules?: ComplianceRuleConfig
 ) {
   let current: PipelineBatchState = {
     ...initialBatch,
@@ -218,7 +242,7 @@ export async function runRealIntakeBatch(
       setStep(1, "running", STEP_RUNNING_ACTIONS[1]);
       await yieldFrame(320 + itemIdx * 120);
       if (isCancelled()) return;
-      const comp = executeComplianceCheck(task);
+      const comp = executeComplianceCheck(task, rules);
       if (!comp.ok) {
         it.reason = comp.reason;
         it.finalDecision = "block";

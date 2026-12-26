@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { DemoApprovalRecord, IntakeTask, ProductItem } from "../types";
 import type { StorePublishEntry } from "./PublishModal";
 import { ALL_STORES } from "../data/intake";
+import { exportProductsAsCsv, exportProductsAsJson } from "../utils/exportPackage";
 import type { SheinPlatformMapping, SheinScenario, SheinStoreProfile } from "../shein/types";
 import { SHEIN_STATUS_LABEL } from "../shein/publishEngine";
 
@@ -886,6 +887,26 @@ export function ProductDetailDrawer({
               <span className={`badge ${item.decision === "pass" ? "g" : "r"}`} style={{ marginRight: "auto" }}>
                 只读模式：{item.decision === "pass" ? "已通过/待上架，不可重复审批" : "已拦截/已驳回，不可重复审批"}
               </span>
+              {item.decision === "pass" && (
+                <>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    style={{ padding: "8px 12px", fontSize: 12.5 }}
+                    onClick={() => exportProductsAsCsv([item], publishEntries, `${item.id}_package.csv`)}
+                  >
+                    导出 CSV
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    style={{ padding: "8px 12px", fontSize: 12.5 }}
+                    onClick={() => exportProductsAsJson([item], publishEntries, `${item.id}_package.json`)}
+                  >
+                    导出 JSON
+                  </button>
+                </>
+              )}
               {extraFooter}
               <button type="button" className="btn ghost" onClick={onClose}>
                 关闭

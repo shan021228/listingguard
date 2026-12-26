@@ -6,7 +6,8 @@ import {
   type ShopAssignmentRow,
 } from "../components/ProductDetailDrawer";
 import { LlmApiConfigCard } from "../components/LlmApiConfigCard";
-import type { BootstrapData, DemoApprovalRecord, IntakeTask, LlmApiConfig, ProductItem, ShopCard } from "../types";
+import { exportProductsAsCsv, exportProductsAsJson } from "../utils/exportPackage";
+import type { AppSettings, BootstrapData, DemoApprovalRecord, IntakeTask, LlmApiConfig, ProductItem, ShopCard } from "../types";
 
 import type { StorePublishEntry } from "../components/PublishModal";
 import { ALL_STORES } from "../data/intake";
@@ -38,7 +39,13 @@ export function LibraryPage({
   onInspectProduct: (item: ProductItem, opts?: { allowPublish?: boolean }) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "pass" | "published" | "block" | "hold" | "season">(initialFilter);
+  const [searchQuery, setSearchQuery] = useState("");
+  const q = searchQuery.trim().toLowerCase();
   const visible = items.filter((i) => {
+    if (q) {
+      const hay = `${i.id} ${i.theme} ${i.style} ${i.material} ${i.size} ${i.package?.title || ""} ${i.reason} ${i.stage_label}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     if (filter === "all") return true;
     if (filter === "season") return Boolean(i.in_season_pool);
     const pubCnt = storePublishStats(i.id, publishEntries).published;
@@ -58,6 +65,27 @@ export function LibraryPage({
       <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 16 }}>
         <h1 className="page-title" style={{ margin: 0 }}>商品库</h1>
         <div className="pill-row">
+          <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+            <input
+              type="text"
+              className="text-input rect-input"
+              style={{ width: 200, padding: "6px 26px 6px 10px", fontSize: 12.5 }}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="搜款号 / 主题 / 材质…"
+              aria-label="搜索商品库"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="清空搜索"
+                style={{ position: "absolute", right: 6, border: 0, background: "transparent", cursor: "pointer", color: "var(--sub)", fontSize: 12, fontWeight: 800 }}
+              >
+                ✕
+              </button>
+            )}
+          </div>
           {(["all", "pass", "published", "block", "hold", "season"] as const).map((k) => (
             <button key={k} className={`pick-chip${filter === k ? " active" : ""}`} onClick={() => setFilter(k)}>
               {k === "all"
@@ -73,6 +101,24 @@ export function LibraryPage({
                 : `季节待上架 ${seasonCntTotal}`}
             </button>
           ))}
+          <button
+            type="button"
+            className="btn ghost"
+            style={{ padding: "6px 12px", fontSize: 12.5 }}
+            disabled={visible.length === 0}
+            onClick={() => exportProductsAsCsv(visible, publishEntries)}
+          >
+            导出 CSV
+          </button>
+          <button
+            type="button"
+            className="btn ghost"
+            style={{ padding: "6px 12px", fontSize: 12.5 }}
+            disabled={visible.length === 0}
+            onClick={() => exportProductsAsJson(visible, publishEntries)}
+          >
+            导出 JSON
+          </button>
           {onRequestPublish && (
             <button
               type="button"
@@ -185,6 +231,7 @@ export function ApprovalPage({
   citations = [],
   assignments = [],
   publishEntries = {},
+  batchPassEnabled = true,
   highlightedIds = [],
   onClearHighlight,
   onApprove,
@@ -198,6 +245,7 @@ export function ApprovalPage({
   citations?: ComplianceCitation[];
   assignments?: ShopAssignmentRow[];
   publishEntries?: Record<string, StorePublishEntry>;
+  batchPassEnabled?: boolean;
   highlightedIds?: string[];
   onClearHighlight?: () => void;
   onApprove: (id: string, result: "通过" | "驳回") => void;
@@ -379,14 +427,18 @@ export function ApprovalPage({
           <div className="pill-row">
             <span className="badge b">当前显示 {list.length} 款</span>
             {tab === "hold" && held.length > 0 && onBatchApprove && (
-              <button
-                type="button"
-                className="btn primary"
-                style={{ padding: "6px 14px", fontSize: 12.5 }}
-                onClick={() => setBatchConfirmOpen(true)}
-              >
-                批量通过（{held.length} 款）
-              </button>
+              batchPassEnabled ? (
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ padding: "6px 14px", fontSize: 12.5 }}
+                  onClick={() => setBatchConfirmOpen(true)}
+                >
+                  批量通过（{held.length} 款）
+                </button>
+              ) : (
+                <span className="badge n" style={{ fontSize: 11.5 }}>批量通过已在设置中关闭</span>
+              )
             )}
           </div>
         </div>
@@ -439,7 +491,7 @@ export function ApprovalPage({
                       }
                     }}
                   >
-                    <img src={`/demo_images/${it.image_file}`} alt={it.id} />
+                    <img src={it.image_url || `/demo_images/${it.image_file}`} alt={it.id} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="pill-row" style={{ gap: 6 }}>
                         <b>{it.id} · {it.stage_label}</b>
@@ -694,6 +746,8 @@ export function SettingsPage({
   textModel,
   shops,
   counts,
+  settings,
+  onUpdateSettings,
   onToggleShop,
   onGoShops,
   activeLlmConfig,
@@ -706,6 +760,8 @@ export function SettingsPage({
   textModel: string;
   shops: ShopCard[];
   counts: { exported: number; blocked: number; held: number };
+  settings: AppSettings;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onToggleShop: (id: string) => void;
   onGoShops: () => void;
   activeLlmConfig?: LlmApiConfig | null;
@@ -716,28 +772,40 @@ export function SettingsPage({
   const [savedAt, setSavedAt] = useState<string>("即时生效");
   const [flash, setFlash] = useState(false);
 
-  // 审批规则
-  const [l1Pct, setL1Pct] = useState(20);
-  const [l2Thr, setL2Thr] = useState(75);
-  const [l3Thr, setL3Thr] = useState(90);
-  const [batchPass, setBatchPass] = useState(true);
+  const {
+    l1Pct,
+    l2Thr,
+    l3Thr,
+    batchPass,
+    ipBlacklist,
+    whitelist,
+    bannedWords,
+    dailyGoal,
+    notifyHold,
+    notifyBlock,
+    notifyDaily,
+    remindTime,
+  } = settings;
 
-  // 合规规则标签
+  const setL1Pct = (v: number) => onUpdateSettings({ l1Pct: v });
+  const setL2Thr = (v: number) => onUpdateSettings({ l2Thr: v });
+  const setL3Thr = (v: number) => onUpdateSettings({ l3Thr: v });
+  const setBatchPass = (fn: (v: boolean) => boolean) => onUpdateSettings({ batchPass: fn(batchPass) });
+  const setIpBlacklist = (v: string[]) => onUpdateSettings({ ipBlacklist: v });
+  const setWhitelist = (v: string[]) => onUpdateSettings({ whitelist: v });
+  const setBannedWords = (v: string[]) => onUpdateSettings({ bannedWords: v });
+  const setDailyGoal = (v: number) => onUpdateSettings({ dailyGoal: v });
+  const setNotifyHold = (fn: (v: boolean) => boolean) => onUpdateSettings({ notifyHold: fn(notifyHold) });
+  const setNotifyBlock = (fn: (v: boolean) => boolean) => onUpdateSettings({ notifyBlock: fn(notifyBlock) });
+  const setNotifyDaily = (fn: (v: boolean) => boolean) => onUpdateSettings({ notifyDaily: fn(notifyDaily) });
+  const setRemindTime = (v: string) => onUpdateSettings({ remindTime: v });
+
+  // 局部临时输入态
   const [ruleState, setRuleState] = useState("最新");
   const [syncTime, setSyncTime] = useState("09:42");
-  const [ipBlacklist, setIpBlacklist] = useState<string[]>(["知名动漫形象", "影视角色", "体育队徽", "品牌标志", "游戏角色"]);
-  const [whitelist, setWhitelist] = useState<string[]>(["南瓜", "雪花", "圣诞树", "气球", "花园", "彩虹"]);
-  const [bannedWords, setBannedWords] = useState<string[]>(["官方同款", "原单", "联名款", "限量复刻"]);
   const [newBlack, setNewBlack] = useState("");
   const [newWhite, setNewWhite] = useState("");
   const [newBanned, setNewBanned] = useState("");
-
-  // 模型与通知
-  const [dailyGoal, setDailyGoal] = useState(120);
-  const [notifyHold, setNotifyHold] = useState(true);
-  const [notifyBlock, setNotifyBlock] = useState(true);
-  const [notifyDaily, setNotifyDaily] = useState(false);
-  const [remindTime, setRemindTime] = useState("09:00");
 
   const markSaved = () => {
     setSavedAt(`已生效 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`);

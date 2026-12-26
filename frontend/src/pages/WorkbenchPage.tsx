@@ -3,6 +3,7 @@ import { CountUp } from "../components/CountUp";
 import { Donut } from "../components/Donut";
 import { ProductMiniGrid } from "../components/ProductMiniGrid";
 import { ALL_STORES, extractAndSearch, type CandidateItem } from "../data/intake";
+import { executeComplianceCheck, type ComplianceRuleConfig } from "../components/IntakePipelineModal";
 import type { IntakeTask, ModuleId, ProductItem, ShopCard } from "../types";
 
 interface ChatMsg {
@@ -16,6 +17,7 @@ interface Props {
   items: ProductItem[];
   shops: ShopCard[];
   counts: { exported: number; published?: number; blocked: number; held: number; seasonPool?: number };
+  complianceRules?: ComplianceRuleConfig;
   hasDecisions: boolean;
   onApprove: (id: string, result: "通过" | "驳回") => void;
   onResetApprovals: () => void;
@@ -30,6 +32,7 @@ export function WorkbenchPage({
   items,
   shops,
   counts,
+  complianceRules,
   hasDecisions,
   onApprove,
   onResetApprovals,
@@ -53,7 +56,7 @@ export function WorkbenchPage({
   const [upMaterial, setUpMaterial] = useState("涤纶");
   const [upSize, setUpSize] = useState("150×200 cm");
   const [upPreview, setUpPreview] = useState<string | null>(null);
-  const [upTip, setUpTip] = useState<string | null>(null);
+  const [upTip, setUpTip] = useState<{ text: string; cls: "g" | "r" | "a" } | null>(null);
   const [pipeFilter, setPipeFilter] = useState<string | null>(null);
   const [todayFilter, setTodayFilter] = useState<"pass" | "block" | "hold" | "season" | null>(null);
 
@@ -215,25 +218,36 @@ export function WorkbenchPage({
   const submitUpload = () => {
     const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
     const missing = [!upTitle.trim() && "标题缺失", !upMaterial.trim() && "材质缺失", !upSize.trim() && "尺寸缺失"].filter(Boolean);
-    onCreateTasks([
-      {
-        id: `NEW-${Date.now().toString().slice(-4)}`,
-        source: "上传设计",
-        title: upTitle.trim() || "未命名设计",
-        theme: "日常",
-        stores: [...targetStores],
-        stage: "合规预检",
-        human_node: "选品确认",
-        risk: missing.length ? "medium" : "low",
-        note: missing.length ? `待补充：${missing.join("、")}` : "规则校验通过",
-        created_at: now,
-        material: upMaterial.trim() || undefined,
-        size: upSize.trim() || undefined,
-        image_url: upPreview || undefined,
-      },
-    ]);
-    setUpTip(`已入列至 ${targetStores.length === 6 ? "全部6店" : targetStores.join("、")}`);
+    const draftTask: IntakeTask = {
+      id: `NEW-${Date.now().toString().slice(-4)}`,
+      source: "上传设计",
+      title: upTitle.trim() || "未命名设计",
+      theme: "日常",
+      stores: [...targetStores],
+      stage: "合规预检",
+      human_node: "选品确认",
+      risk: missing.length ? "medium" : "low",
+      note: missing.length ? `待补充：${missing.join("、")}` : "规则校验通过",
+      created_at: now,
+      material: upMaterial.trim() || undefined,
+      size: upSize.trim() || undefined,
+      image_url: upPreview || undefined,
+    };
+    const comp = executeComplianceCheck(draftTask, complianceRules);
+    if (!comp.ok) {
+      draftTask.risk = "high";
+      draftTask.note = comp.reason;
+      setUpTip({ text: `合规预检预警：${comp.reason}`, cls: "r" });
+    } else if (missing.length > 0 || comp.holdReason) {
+      draftTask.risk = "medium";
+      draftTask.note = comp.holdReason || draftTask.note;
+      setUpTip({ text: `已入列（${draftTask.note}）`, cls: "a" });
+    } else {
+      setUpTip({ text: `已入列至 ${targetStores.length === 6 ? "全部6店" : targetStores.join("、")}`, cls: "g" });
+    }
+    onCreateTasks([draftTask]);
     setUpTitle("");
+    setUpPreview(null);
   };
 
   return (
@@ -501,7 +515,12 @@ export function WorkbenchPage({
                 hidden
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) setUpPreview(URL.createObjectURL(f));
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === "string") setUpPreview(reader.result);
+                  };
+                  reader.readAsDataURL(f);
                 }}
               />
             </label>
@@ -519,7 +538,7 @@ export function WorkbenchPage({
               </div>
               <div className="pill-row">
                 <button className="btn primary" onClick={submitUpload}>提交上新</button>
-                {upTip && <span className="badge g">{upTip}</span>}
+                {upTip && <span className={`badge ${upTip.cls}`}>{upTip.text}</span>}
               </div>
             </div>
           </div>
@@ -531,7 +550,7 @@ export function WorkbenchPage({
         <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
           店铺 <span style={{ fontWeight: 300, color: "var(--sub)" }}>/ {shops.length} 店</span>
         </h2>
-        <span className="badge b">已分配 {allocatedTotal} / {shops.length * 20} 款</span>
+        <span className="badge b">已分配 {allocatedTotal} / {shops.reduce((a, s) => a + s.daily_cap, 0)} 款</span>
       </div>
       <div className="stores-row">
         {shops.slice(0, 6).map((s) => (

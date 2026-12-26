@@ -28,6 +28,7 @@ import {
   SettingsPage,
 } from "./pages/OtherModules";
 import type {
+  AppSettings,
   BootstrapData,
   DemoApprovalRecord,
   IntakeTask,
@@ -39,6 +40,21 @@ import type {
 } from "./types";
 
 const STAGE_ORDER: IntakeTask["stage"][] = ["合规预检", "类目属性", "定价", "人工审批", "待上架"];
+
+const DEFAULT_APP_SETTINGS: AppSettings = {
+  l1Pct: 20,
+  l2Thr: 75,
+  l3Thr: 90,
+  batchPass: true,
+  ipBlacklist: ["知名动漫形象", "影视角色", "体育队徽", "品牌标志", "游戏角色"],
+  whitelist: ["南瓜", "雪花", "圣诞树", "气球", "花园", "彩虹"],
+  bannedWords: ["官方同款", "原单", "联名款", "限量复刻"],
+  dailyGoal: 120,
+  notifyHold: true,
+  notifyBlock: true,
+  notifyDaily: false,
+  remindTime: "09:00",
+};
 
 export function App() {
   const [data, setData] = useState<BootstrapData | null>(null);
@@ -56,10 +72,52 @@ export function App() {
   const [pipelineMinimized, setPipelineMinimized] = useState(false);
   const pipelineCancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
   const [activeLlmConfig, setActiveLlmConfig] = useState<LlmApiConfig | null>(() => loadRememberedLlmConfig());
-  const [sheinProfiles] = useState<Record<string, SheinStoreProfile>>(() => ({ ...INITIAL_STORE_PROFILES }));
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
+  const [sheinProfiles, setSheinProfiles] = useState<Record<string, SheinStoreProfile>>(() => ({ ...INITIAL_STORE_PROFILES }));
   const [sheinMappings, setSheinMappings] = useState<Record<string, SheinPlatformMapping>>({});
   const processedWebhookIdsRef = useRef<Set<string>>(new Set());
   const [sheinToast, setSheinToast] = useState<string | null>(null);
+
+  const handleReauthShop = (shopId: string) => {
+    const now = new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+    const fullNow = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    setSheinProfiles((prev) => {
+      const cur = prev[shopId] ?? getInitialStoreProfile(shopId);
+      const nextQuota = Math.max(20, cur.dailyQuota || 20);
+      return {
+        ...prev,
+        [shopId]: {
+          ...cur,
+          authStatus: "authorized",
+          dailyQuota: nextQuota,
+          remainingQuota: nextQuota,
+          categorySyncedAt: `今天 ${now}`,
+        },
+      };
+    });
+    setShops((prev) =>
+      prev.map((s) =>
+        s.id === shopId
+          ? {
+              ...s,
+              enabled: true,
+              connection_status: "已连接",
+              status_label: "已连接",
+              events: [
+                {
+                  time: fullNow,
+                  tone: "green",
+                  title: "平台重新授权成功（演示校验）",
+                  detail: `授权状态已恢复为已授权，今日上架额度已刷新`,
+                },
+                ...s.events,
+              ],
+            }
+          : s
+      )
+    );
+    setSheinToast(`${shopId} 授权已恢复，现可在上架弹窗中勾选发布`);
+  };
 
   useEffect(() => {
     if (!sheinToast) return;
@@ -303,6 +361,7 @@ export function App() {
         material: t.material || "涤纶",
         cost_cents: t.price_yuan ? Math.round((t.price_yuan * 100) / 2.2) : 1200,
         image_file: t.image_file || "E33_新年烟花.jpg",
+        image_url: t.image_url,
         package: t.package ?? { title: t.title },
       };
     });
@@ -347,14 +406,15 @@ export function App() {
     return [...added, ...base];
   }, [data, publishEntries]);
 
-  // 实时联动：店铺进度直接以 liveAssignments 为唯一数据源，确保「进度环 / 已分配 / 已分配商品列表 / 时间线」100% 一致
+  // 实时联动：店铺进度直接以 liveAssignments 为唯一数据源，并同步设置页每日目标
   const liveShops = useMemo(() => {
     const publishedList = Object.values(publishEntries).filter((e) => e.status === "published");
+    const perShopCap = shops.length > 0 ? Math.max(1, Math.round(appSettings.dailyGoal / shops.length)) : 20;
     return shops.map((s) => {
       const assignedCnt = liveAssignments.filter((r) => String(r["店铺"]) === s.id).length;
       const newAllocated = Math.max(s.allocated, assignedCnt);
+      const effectiveCap = s.is_demo_bound ? s.daily_cap : perShopCap;
       const hits = publishedList.filter((e) => e.store === s.id);
-      if (hits.length === 0 && newAllocated === s.allocated) return s;
       const newEvents = hits.map((e) => ({
         time: e.publishedAt || "",
         tone: "green" as const,
@@ -363,12 +423,13 @@ export function App() {
       }));
       return {
         ...s,
+        daily_cap: effectiveCap,
         allocated: newAllocated,
-        progress_pct: s.daily_cap > 0 ? Math.min(100, Math.round((100 * newAllocated) / s.daily_cap)) : s.progress_pct,
-        events: [...newEvents, ...s.events],
+        progress_pct: effectiveCap > 0 ? Math.min(100, Math.round((100 * newAllocated) / effectiveCap)) : s.progress_pct,
+        events: newEvents.length > 0 ? [...newEvents, ...s.events] : s.events,
       };
     });
-  }, [shops, liveAssignments, publishEntries]);
+  }, [shops, liveAssignments, publishEntries, appSettings.dailyGoal]);
 
   // 实时联动：SHEIN 适配层今日剩余额度随会话内「已上架」回执同步扣减
   const liveSheinProfiles = useMemo(() => {
@@ -482,6 +543,11 @@ export function App() {
             items={items}
             shops={liveShops}
             counts={counts}
+            complianceRules={{
+              ipBlacklist: appSettings.ipBlacklist,
+              bannedWords: appSettings.bannedWords,
+              whitelist: appSettings.whitelist,
+            }}
             hasDecisions={approvalRecords.length > 0}
             onApprove={onApprove}
             onResetApprovals={() => { setApprovals({}); setOffSeasonPromoted({}); }}
@@ -526,7 +592,12 @@ export function App() {
                     });
                   },
                 },
-                () => token.cancelled
+                () => token.cancelled,
+                {
+                  ipBlacklist: appSettings.ipBlacklist,
+                  bannedWords: appSettings.bannedWords,
+                  whitelist: appSettings.whitelist,
+                }
               );
             }}
             onOpenShop={(sid) => {
@@ -609,6 +680,7 @@ export function App() {
             }}
             assignments={liveAssignments}
             sheinProfiles={liveSheinProfiles}
+            onReauthShop={handleReauthShop}
             onInspectProduct={(it) => openProductDetail(it)}
           />
         )}
@@ -699,6 +771,7 @@ export function App() {
             citations={data.compliance.citations}
             assignments={liveAssignments}
             publishEntries={publishEntries}
+            batchPassEnabled={appSettings.batchPass}
             highlightedIds={highlightedTaskIds}
             onClearHighlight={() => setHighlightedTaskIds([])}
             onApprove={onApprove}
@@ -720,6 +793,8 @@ export function App() {
             textModel={data.text_model}
             shops={liveShops}
             counts={counts}
+            settings={appSettings}
+            onUpdateSettings={(patch) => setAppSettings((prev) => ({ ...prev, ...patch }))}
             onToggleShop={(id) =>
               setShops((prev) =>
                 prev.map((s) =>
@@ -816,7 +891,7 @@ export function App() {
             assignments={liveAssignments}
             publishEntries={publishEntries}
             sheinMappings={sheinMappings}
-            sheinProfiles={sheinProfiles}
+            sheinProfiles={liveSheinProfiles}
             onSheinPublish={handleSheinPublish}
             onSheinResolveConfirm={handleSheinResolveConfirm}
             onSheinFixRejected={handleSheinFixRejected}

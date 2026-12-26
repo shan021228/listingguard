@@ -20,6 +20,7 @@ interface Props {
   onBindShop: (draft: { platform: string; name: string; position: string; daily_cap: number }) => void;
   assignments: Array<Record<string, string | number>>;
   sheinProfiles?: Record<string, SheinStoreProfile>;
+  onReauthShop?: (shopId: string) => void;
   onInspectProduct: (item: ProductItem) => void;
 }
 
@@ -94,6 +95,7 @@ export function ShopsPage({
   onBindShop,
   assignments,
   sheinProfiles = {},
+  onReauthShop,
   onInspectProduct,
 }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
@@ -108,6 +110,64 @@ export function ShopsPage({
   const [verifyFailed, setVerifyFailed] = useState(false);
   const [verifyPassed, setVerifyPassed] = useState(false);
   const [splitFilter, setSplitFilter] = useState<{ shopId: string; status: "pass" | "block" | "hold" } | null>(null);
+  const [reauthShopId, setReauthShopId] = useState<string | null>(null);
+  const [reauthKey, setReauthKey] = useState("");
+  const [reauthSteps, setReauthSteps] = useState<VerifyStep[]>(INITIAL_VERIFY_STEPS);
+  const [reauthRunning, setReauthRunning] = useState(false);
+  const [reauthPassed, setReauthPassed] = useState(false);
+
+  const openReauthModal = (shopId: string) => {
+    setReauthShopId(shopId);
+    setReauthKey("");
+    setReauthSteps([
+      { key: "key", label: "密钥格式校验", state: "idle", detail: "等待开始验证" },
+      { key: "connect", label: "连接平台授权网关", state: "idle", detail: "等待上一步完成" },
+      { key: "info", label: "刷新授权令牌与额度", state: "idle", detail: "等待上一步完成" },
+      { key: "sync", label: "同步类目与属性模板", state: "idle", detail: "等待上一步完成" },
+    ]);
+    setReauthRunning(false);
+    setReauthPassed(false);
+  };
+
+  const runReauthVerification = async () => {
+    if (!reauthShopId) return;
+    setReauthRunning(true);
+    setReauthPassed(false);
+    const setStep = (idx: number, state: VerifyState, detail: string) => {
+      setReauthSteps((prev) => prev.map((st, i) => (i === idx ? { ...st, state, detail } : st)));
+    };
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    setStep(0, "running", "正在检查密钥长度与字符格式…");
+    await sleep(280);
+    const k = reauthKey.trim();
+    const keyValid = /^[A-Za-z0-9_-]{12,}$/.test(k) && /[A-Za-z]/.test(k) && /\d/.test(k);
+    if (!keyValid) {
+      setStep(0, "fail", k ? "密钥格式无效：需至少 12 位且包含字母与数字" : "请先填写授权密钥（可点击下方填入演示密钥）");
+      setReauthRunning(false);
+      return;
+    }
+    setStep(0, "pass", "密钥格式合法（演示校验）");
+
+    setStep(1, "running", "正在连接 SHEIN 授权网关…");
+    await sleep(320);
+    if (k.toLowerCase().includes("fail") || k.toLowerCase().includes("bad")) {
+      setStep(1, "fail", "平台返回鉴权失败，请检查密钥后重试");
+      setReauthRunning(false);
+      return;
+    }
+    setStep(1, "pass", "已连通平台网关（演示校验）");
+
+    setStep(2, "running", `正在为 ${reauthShopId} 刷新授权令牌与今日额度…`);
+    await sleep(300);
+    setStep(2, "pass", `${reauthShopId} 授权已续期，今日额度已恢复至 20/20`);
+
+    setStep(3, "running", "正在同步最新类目与属性模板…");
+    await sleep(280);
+    setStep(3, "pass", "类目与属性模板同步完成");
+
+    setReauthRunning(false);
+    setReauthPassed(true);
+  };
 
   const getStoreItems = (shopId: string, status: "pass" | "block" | "hold"): ProductItem[] => {
     const out: ProductItem[] = [];
@@ -154,6 +214,7 @@ export function ShopsPage({
           size: "150×200 cm",
           material: "涤纶",
           image_file: t.image_file || "E33_新年烟花.jpg",
+          image_url: t.image_url,
         });
       }
     });
@@ -338,6 +399,19 @@ export function ShopsPage({
                         授权：{authMeta.text}
                       </span>
                       <span style={{ fontWeight: 700, color: "var(--ink)" }}>{sp.site} · {sp.currency}</span>
+                      {sp.authStatus !== "authorized" && onReauthShop && (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          style={{ marginLeft: "auto", padding: "3px 10px", fontSize: 11, borderRadius: 99 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openReauthModal(s.id);
+                          }}
+                        >
+                          {sp.authStatus === "expired" ? "重新授权" : "立即授权"}
+                        </button>
+                      )}
                     </div>
                     <div>
                       今日额度：<b style={{ color: "var(--ink)", fontFamily: "var(--num)" }}>{sp.remainingQuota}/{sp.dailyQuota}</b>
@@ -694,6 +768,86 @@ export function ShopsPage({
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {reauthShopId && (
+        <div className="scrim" onClick={() => !reauthRunning && setReauthShopId(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+              <h2 style={{ margin: 0, fontSize: 20 }}>
+                {reauthShopId} · 平台授权续期（演示校验）
+              </h2>
+              <button className="btn ghost" style={{ padding: "6px 12px" }} disabled={reauthRunning} onClick={() => setReauthShopId(null)}>✕</button>
+            </div>
+            <div style={{ display: "grid", gap: 12 }}>
+              <div>
+                <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                  <label style={{ fontSize: 12.5, fontWeight: 800 }}>平台授权密钥（演示）</label>
+                  <button
+                    type="button"
+                    className="pick-chip"
+                    style={{ padding: "2px 9px", fontSize: 11 }}
+                    disabled={reauthRunning}
+                    onClick={() => setReauthKey("sk-shein-demo-202612")}
+                  >
+                    填入演示密钥
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    className="text-input rect-input"
+                    value={reauthKey}
+                    onChange={(e) => setReauthKey(e.target.value)}
+                    placeholder="输入 ≥12 位含字母数字的密钥，如 sk-shein-demo-202612"
+                    disabled={reauthRunning}
+                  />
+                  <button
+                    type="button"
+                    className="btn primary"
+                    style={{ whiteSpace: "nowrap" }}
+                    disabled={reauthRunning}
+                    onClick={runReauthVerification}
+                  >
+                    {reauthRunning ? "验证中…" : "开始验证"}
+                  </button>
+                </div>
+              </div>
+              <div className="verify-list">
+                {reauthSteps.map((st, idx) => (
+                  <div key={st.key} className={`verify-item ${st.state}`}>
+                    <span className="verify-ico">
+                      {st.state === "pass" ? "✓" : st.state === "fail" ? "!" : st.state === "running" ? "…" : idx + 1}
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 13.5 }}>{st.label}</div>
+                      <div style={{ fontSize: 12, color: st.state === "fail" ? "var(--red)" : "var(--sub)", fontWeight: 700, marginTop: 2 }}>
+                        {st.detail}
+                      </div>
+                    </div>
+                    <span className={`badge ${st.state === "pass" ? "g" : st.state === "fail" ? "r" : st.state === "running" ? "b" : "n"}`} style={{ fontSize: 11 }}>
+                      {st.state === "pass" ? "已通过" : st.state === "fail" ? "失败" : st.state === "running" ? "检查中" : "待执行"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button type="button" className="btn ghost" disabled={reauthRunning} onClick={() => setReauthShopId(null)}>
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={!reauthPassed}
+                  onClick={() => {
+                    onReauthShop?.(reauthShopId);
+                    setReauthShopId(null);
+                  }}
+                >
+                  确认恢复授权
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

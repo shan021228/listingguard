@@ -169,6 +169,21 @@ export interface PipelineBatchState {
   };
 }
 
+export interface AppSettings {
+  l1Pct: number;
+  l2Thr: number;
+  l3Thr: number;
+  batchPass: boolean;
+  ipBlacklist: string[];
+  whitelist: string[];
+  bannedWords: string[];
+  dailyGoal: number;
+  notifyHold: boolean;
+  notifyBlock: boolean;
+  notifyDaily: boolean;
+  remindTime: string;
+}
+
 export interface DemoApprovalRecord {
   product_id: string;
   result: "通过" | "驳回";
