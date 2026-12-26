@@ -544,9 +544,9 @@ input[type="range"].set-range::-webkit-slider-thumb {
 .tc-count-tag { margin-left: auto; font-size: 13px; color: var(--sub); font-weight: 700; }
 .tc-count-tag b { color: var(--blue); font-family: var(--num); font-size: 15px; }
 
-.tc-board-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.tc-board-3 { display: grid; grid-template-columns: repeat(3, minmax(276px, 1fr)); gap: 14px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
 .tc-col-3 {
-  border-radius: 22px; padding: 16px 14px 14px; min-width: 0;
+  border-radius: 22px; padding: 14px 12px 12px; min-width: 276px;
   background: rgba(255, 255, 255, 0.5); border: 1.5px solid var(--line);
   box-shadow: var(--shadow); backdrop-filter: blur(16px);
 }
@@ -564,9 +564,9 @@ input[type="range"].set-range::-webkit-slider-thumb {
   background: linear-gradient(145deg, #fff, rgba(238, 234, 255, 0.95));
   box-shadow: 0 0 0 3px rgba(91, 91, 214, 0.24), 0 12px 26px rgba(91, 91, 214, 0.2);
 }
-.tc-card-3-top { display: flex; gap: 12px; align-items: center; }
+.tc-card-3-top { display: flex; gap: 10px; align-items: flex-start; }
 .tc-card-3-top img {
-  width: 90px; height: 64px; flex: 0 0 90px; object-fit: contain;
+  width: 74px; height: 54px; flex: 0 0 74px; object-fit: contain;
   background: #f6f4fc; border-radius: 10px; padding: 3px; display: block;
 }
 .tc-col-head { display: flex; align-items: center; gap: 7px; padding: 2px 4px 12px; font-size: 14px; }

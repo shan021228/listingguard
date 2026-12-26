@@ -374,7 +374,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         return (
       <div
         className="tc-board-3"
-        style={{ gridTemplateColumns: `repeat(${displayCols.length}, minmax(0, 1fr))` }}
+        style={{ gridTemplateColumns: `repeat(${displayCols.length}, minmax(276px, 1fr))` }}
       >
         {displayCols.map((col) => {
           const colCards = filtered.filter((c) => c.col === col.key);
