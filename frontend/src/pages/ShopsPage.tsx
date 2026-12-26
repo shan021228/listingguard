@@ -111,10 +111,33 @@ export function ShopsPage({
 
   const getStoreItems = (shopId: string, status: "pass" | "block" | "hold"): ProductItem[] => {
     const out: ProductItem[] = [];
-    // Include session-created intake tasks exported/held/blocked for this store
+    const seen = new Set<string>();
+    // 先按 liveAssignments 匹配的统一 items（已包含 intakeTasks，避免重复渲染）
+    const assignedIds = new Set(assignments.filter((r) => String(r["店铺"]) === shopId).map((r) => String(r["商品编号"])));
+    if (status === "pass") {
+      items
+        .filter((it) => it.decision === "pass" && assignedIds.has(it.id))
+        .forEach((it) => {
+          if (!seen.has(it.id)) {
+            seen.add(it.id);
+            out.push(it);
+          }
+        });
+    } else {
+      items
+        .filter((it) => it.decision === status && !it.in_season_pool && assignedIds.has(it.id))
+        .forEach((it) => {
+          if (!seen.has(it.id)) {
+            seen.add(it.id);
+            out.push(it);
+          }
+        });
+    }
+    // 补充尚未进入 liveAssignments 的会话内待审/拦截任务（去重）
     intakeTasks.forEach((t) => {
       const mappedStatus: "pass" | "block" | "hold" = t.stage === "待上架" || t.stage === "已上架" ? "pass" : t.stage === "已拦截" ? "block" : "hold";
-      if (mappedStatus === status && t.stores.includes(shopId)) {
+      if (mappedStatus === status && t.stores.includes(shopId) && !seen.has(t.id)) {
+        seen.add(t.id);
         out.push({
           id: t.id,
           group: "intake",
@@ -134,16 +157,6 @@ export function ShopsPage({
         });
       }
     });
-    // Include assigned products from main dataset
-    if (status === "pass") {
-      const assignedIds = new Set(assignments.filter((r) => String(r["店铺"]) === shopId).map((r) => String(r["商品编号"])));
-      items.filter((it) => it.decision === "pass" && assignedIds.has(it.id)).forEach((it) => out.push(it));
-    } else {
-      const assignedIds = new Set(assignments.filter((r) => String(r["店铺"]) === shopId).map((r) => String(r["商品编号"])));
-      items
-        .filter((it) => it.decision === status && !it.in_season_pool && assignedIds.has(it.id))
-        .forEach((it) => out.push(it));
-    }
     return out;
   };
 

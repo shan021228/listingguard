@@ -591,6 +591,7 @@ export function CompliancePage({
   const [expandedLayer, setExpandedLayer] = useState<string | null>(null);
   const liveBlocked = items.filter((i) => i.decision === "block").length;
   const liveHeld = items.filter((i) => i.decision === "hold").length;
+  const liveSeason = items.filter((i) => i.in_season_pool).length;
   const liveLayers = data.layers.map((r) => ({
     ...r,
     商品数: items.filter((it) => it.stage === r.检查层 && it.decision === r.处置).length,
@@ -614,7 +615,9 @@ export function CompliancePage({
           onClick={() => { setFilter((p) => (p === "hold" ? "all" : "hold")); setExpandedLayer(null); }}
         >
           <div className="tv" style={{ color: "var(--amber)" }}>{liveHeld}</div>
-          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>本轮待处理</div>
+          <div style={{ fontWeight: 800, color: "var(--sub)", marginTop: 4 }}>
+            {liveSeason > 0 ? `本轮待处理（含季节池 ${liveSeason}）` : "本轮待处理"}
+          </div>
         </button>
         <button
           className={`today-tile-btn${filter === "all" ? " active" : ""}`}

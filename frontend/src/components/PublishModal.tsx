@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ALL_STORES } from "../data/intake";
+import type { SheinStoreProfile } from "../shein/types";
 import type { ProductItem } from "../types";
 
 export interface StorePublishEntry {
@@ -36,16 +37,26 @@ interface Props {
   candidates: ProductItem[];
   skippedCount?: number;
   preferredStoresByProduct?: Record<string, string[]>;
+  sheinProfiles?: Record<string, SheinStoreProfile>;
   existingMap: Record<string, StorePublishEntry>;
   onUpdateEntries: (entries: StorePublishEntry[]) => void;
   onClose: () => void;
 }
 
-export function PublishModal({ candidates, skippedCount = 0, preferredStoresByProduct = {}, existingMap, onUpdateEntries, onClose }: Props) {
+function getStoreBlockReason(store: string, profiles?: Record<string, SheinStoreProfile>): string | null {
+  const sp = profiles?.[store];
+  if (!sp) return null;
+  if (sp.authStatus === "unauthorized") return "未授权";
+  if (sp.authStatus === "expired") return "授权已过期";
+  if (sp.remainingQuota <= 0) return "额度不足 (0)";
+  return null;
+}
+
+export function PublishModal({ candidates, skippedCount = 0, preferredStoresByProduct = {}, sheinProfiles, existingMap, onUpdateEntries, onClose }: Props) {
   const eligible = useMemo(() => candidates.filter((c) => c.decision === "pass"), [candidates]);
   const totalSkipped = skippedCount + (candidates.length - eligible.length);
 
-  // 严格继承对话阶段所选店铺（如单选店3则弹窗默认只勾店3）；未指定时默认只勾店1，不默认全选6店
+  // 严格继承对话阶段所选店铺，并自动跳过授权失效/未授权/额度不足的店铺
   const [checkedKeys, setCheckedKeys] = useState<string[]>(() => {
     const out: string[] = [];
     eligible.forEach((it) => {
@@ -54,6 +65,7 @@ export function PublishModal({ candidates, skippedCount = 0, preferredStoresByPr
           ? preferredStoresByProduct[it.id]
           : [ALL_STORES[0]];
       targetStores.forEach((s) => {
+        if (getStoreBlockReason(s, sheinProfiles)) return;
         const key = `${it.id}__${s}`;
         if (existingMap[key]?.status !== "published" && existingMap[key]?.status !== "publishing") {
           out.push(key);
@@ -68,6 +80,8 @@ export function PublishModal({ candidates, skippedCount = 0, preferredStoresByPr
   const [retryingKey, setRetryingKey] = useState<string | null>(null);
 
   const toggleKey = (key: string) => {
+    const store = key.split("__")[1];
+    if (getStoreBlockReason(store, sheinProfiles)) return;
     if (existingMap[key]?.status === "published" || existingMap[key]?.status === "publishing") return;
     setCheckedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   };
@@ -198,6 +212,8 @@ export function PublishModal({ candidates, skippedCount = 0, preferredStoresByPr
                         const existing = existingMap[key];
                         const isPublished = existing?.status === "published";
                         const isPublishing = existing?.status === "publishing";
+                        const blockReason = getStoreBlockReason(store, sheinProfiles);
+                        const isDisabled = isPublished || isPublishing || Boolean(blockReason);
                         const isChecked = checkedKeys.includes(key);
                         const v = variantForStore(it, store);
                         return (
@@ -209,16 +225,16 @@ export function PublishModal({ candidates, skippedCount = 0, preferredStoresByPr
                               gap: 10,
                               padding: "7px 10px",
                               borderRadius: 10,
-                              background: isPublished ? "rgba(18,154,82,.08)" : "#fff",
+                              background: isPublished ? "rgba(18,154,82,.08)" : blockReason ? "rgba(224,58,47,.06)" : "#fff",
                               border: isChecked ? "1.5px solid rgba(91,91,214,.55)" : "1px solid var(--line-soft)",
-                              cursor: isPublished || isPublishing ? "not-allowed" : "pointer",
-                              opacity: isPublished ? 0.78 : 1,
+                              cursor: isDisabled ? "not-allowed" : "pointer",
+                              opacity: isPublished || blockReason ? 0.72 : 1,
                             }}
                           >
                             <input
                               type="checkbox"
                               checked={isPublished || isChecked}
-                              disabled={isPublished || isPublishing}
+                              disabled={isDisabled}
                               onChange={() => toggleKey(key)}
                             />
                             <span style={{ fontWeight: 800, fontSize: 12.5, flex: "0 0 98px" }}>
@@ -230,8 +246,8 @@ export function PublishModal({ candidates, skippedCount = 0, preferredStoresByPr
                             <span style={{ fontFamily: "var(--num)", fontWeight: 800, color: "var(--blue)", fontSize: 13 }}>
                               ¥{v.priceYuan}
                             </span>
-                            <span className={`badge ${isPublished ? "g" : isPublishing ? "b" : "n"}`} style={{ fontSize: 10.5, padding: "2px 7px" }}>
-                              {isPublished ? "已上架" : isPublishing ? "上架中" : "待上架"}
+                            <span className={`badge ${isPublished ? "g" : blockReason ? "r" : isPublishing ? "b" : "n"}`} style={{ fontSize: 10.5, padding: "2px 7px" }}>
+                              {isPublished ? "已上架" : blockReason ? blockReason : isPublishing ? "上架中" : "待上架"}
                             </span>
                           </label>
                         );

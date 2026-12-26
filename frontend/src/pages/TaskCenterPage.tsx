@@ -296,6 +296,7 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
           { label: "类目属性", state: "done" },
           { label: "定价", state: "done" },
           { label: `人工审批 (${counts.held})`, state: "now" },
+          { label: `季节待上架 (${counts.seasonPool ?? 0})`, state: "end-g" },
           { label: `待上架 (${readyCount})`, state: "end-g" },
           { label: `已上架 (${publishedCount})`, state: "done" },
           { label: `已拦截 (${counts.blocked})`, state: "end-r" },

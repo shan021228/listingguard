@@ -857,6 +857,7 @@ export function App() {
           candidates={publishQueue.items}
           skippedCount={publishQueue.skipped}
           preferredStoresByProduct={preferredStoresByProduct}
+          sheinProfiles={liveSheinProfiles}
           existingMap={publishEntries}
           onUpdateEntries={onUpdatePublishEntries}
           onClose={() => setPublishQueue(null)}
