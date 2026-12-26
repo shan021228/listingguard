@@ -112,6 +112,21 @@ export function App() {
     if (!existing) return;
     void resolveConfirmingMapping(existing).then((next) => {
       setSheinMappings((prev) => ({ ...prev, [key]: next }));
+      if (next.publishStatus === "published") {
+        const it = items.find((p) => p.id === itemId);
+        setPublishEntries((prev) => ({
+          ...prev,
+          [key]: {
+            productId: itemId,
+            store: storeId,
+            title: it?.package?.title || it?.style || itemId,
+            priceYuan: it?.cost_cents ? Number(((it.cost_cents / 100) * 2.2).toFixed(2)) : 26.4,
+            status: "published",
+            receiptId: next.spuId || next.requestId,
+            publishedAt: next.auditUpdatedAt || new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+          },
+        }));
+      }
       setSheinToast(`演示模拟：查询确认平台已接收并上架（未重复提交）`);
     });
   };
@@ -310,29 +325,6 @@ export function App() {
     };
   }, [items, publishEntries]);
 
-  // 实时联动：仅「上架回执为 published」的 款×店 计入对应店铺的上架数量、进度环与时间线
-  const liveShops = useMemo(() => {
-    const publishedList = Object.values(publishEntries).filter((e) => e.status === "published");
-    if (publishedList.length === 0) return shops;
-    return shops.map((s) => {
-      const hits = publishedList.filter((e) => e.store === s.id);
-      if (hits.length === 0) return s;
-      const newAllocated = s.allocated + hits.length;
-      const newEvents = hits.map((e) => ({
-        time: e.publishedAt || "",
-        tone: "green" as const,
-        title: `已上架：${e.productId}`,
-        detail: `${e.title} · 回执 ${e.receiptId}（演示模拟）`,
-      }));
-      return {
-        ...s,
-        allocated: newAllocated,
-        progress_pct: s.daily_cap > 0 ? Math.min(100, Math.round((100 * newAllocated) / s.daily_cap)) : s.progress_pct,
-        events: [...newEvents, ...s.events],
-      };
-    });
-  }, [shops, publishEntries]);
-
   // 实时联动：已分配商品列表同步包含所有会话内「已上架」回执，且明确区分「已上架」与基线「待上架」
   const liveAssignments = useMemo(() => {
     const base = (data?.shops.assignments ?? []).map((row) => {
@@ -354,6 +346,41 @@ export function App() {
       }));
     return [...added, ...base];
   }, [data, publishEntries]);
+
+  // 实时联动：店铺进度直接以 liveAssignments 为唯一数据源，确保「进度环 / 已分配 / 已分配商品列表 / 时间线」100% 一致
+  const liveShops = useMemo(() => {
+    const publishedList = Object.values(publishEntries).filter((e) => e.status === "published");
+    return shops.map((s) => {
+      const assignedCnt = liveAssignments.filter((r) => String(r["店铺"]) === s.id).length;
+      const newAllocated = Math.max(s.allocated, assignedCnt);
+      const hits = publishedList.filter((e) => e.store === s.id);
+      if (hits.length === 0 && newAllocated === s.allocated) return s;
+      const newEvents = hits.map((e) => ({
+        time: e.publishedAt || "",
+        tone: "green" as const,
+        title: `已上架：${e.productId}`,
+        detail: `${e.title} · 回执 ${e.receiptId}（演示模拟）`,
+      }));
+      return {
+        ...s,
+        allocated: newAllocated,
+        progress_pct: s.daily_cap > 0 ? Math.min(100, Math.round((100 * newAllocated) / s.daily_cap)) : s.progress_pct,
+        events: [...newEvents, ...s.events],
+      };
+    });
+  }, [shops, liveAssignments, publishEntries]);
+
+  // 实时联动：SHEIN 适配层今日剩余额度随会话内「已上架」回执同步扣减
+  const liveSheinProfiles = useMemo(() => {
+    const publishedList = Object.values(publishEntries).filter((e) => e.status === "published");
+    if (publishedList.length === 0) return sheinProfiles;
+    const out: typeof sheinProfiles = {};
+    Object.entries(sheinProfiles).forEach(([sid, prof]) => {
+      const hits = publishedList.filter((e) => e.store === sid).length;
+      out[sid] = hits > 0 ? { ...prof, remainingQuota: Math.max(0, prof.remainingQuota - hits) } : prof;
+    });
+    return out;
+  }, [sheinProfiles, publishEntries]);
 
   const preferredStoresByProduct = useMemo(() => {
     const map: Record<string, string[]> = {};
@@ -581,7 +608,7 @@ export function App() {
               setFocusedShop(sid);
             }}
             assignments={liveAssignments}
-            sheinProfiles={sheinProfiles}
+            sheinProfiles={liveSheinProfiles}
             onInspectProduct={(it) => openProductDetail(it)}
           />
         )}
@@ -615,11 +642,48 @@ export function App() {
                 })
               )
             }
-            onUpdateIntake={(id, patch) =>
+            onUpdateIntake={(id, patch) => {
+              const target = intakeTasks.find((t) => t.id === id);
               setIntakeTasks((prev) =>
                 prev.map((t) => (t.id === id ? { ...t, ...patch, user_edited: true } : t))
-              )
-            }
+              );
+              const nextStores = patch.stores ?? target?.stores ?? [];
+              const nextTitle = patch.title ?? target?.title ?? id;
+              const nextPrice = patch.price_yuan ?? target?.price_yuan ?? 28;
+              if (patch.stage === "已上架" && nextStores.length > 0) {
+                const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+                const stamp = Date.now().toString().slice(-5);
+                setPublishEntries((prev) => {
+                  const next = { ...prev };
+                  ALL_STORES.forEach((s) => {
+                    if (!nextStores.includes(s)) delete next[`${id}__${s}`];
+                  });
+                  nextStores.forEach((store, idx) => {
+                    const key = `${id}__${store}`;
+                    if (next[key]?.status !== "published") {
+                      next[key] = {
+                        productId: id,
+                        store,
+                        status: "published",
+                        title: nextTitle,
+                        priceYuan: nextPrice,
+                        publishedAt: now,
+                        receiptId: `DEMO-${stamp}-${String(idx + 1).padStart(2, "0")}`,
+                      };
+                    }
+                  });
+                  return next;
+                });
+              } else if (patch.stage && patch.stage !== "已上架") {
+                setPublishEntries((prev) => {
+                  const next = { ...prev };
+                  ALL_STORES.forEach((s) => {
+                    delete next[`${id}__${s}`];
+                  });
+                  return next;
+                });
+              }
+            }}
             onOpenShop={(sid) => {
               setFocusedShop(sid);
               setActive("shops");
