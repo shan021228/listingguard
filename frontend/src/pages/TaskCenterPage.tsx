@@ -435,10 +435,10 @@ export function TaskCenterPage({ items, intakeTasks, counts, publishEntries = {}
         const displayCols = hideEmptyCols
           ? allCols.filter((c) => filtered.some((card) => card.col === c.key))
           : allCols;
-        const minColPx = compactCols ? 220 : 276;
+        const minColPx = compactCols ? 200 : 276;
         return (
       <div
-        className="tc-board-3"
+        className={`tc-board-3${compactCols ? " compact" : ""}`}
         style={{ gridTemplateColumns: `repeat(${Math.max(1, displayCols.length)}, minmax(${minColPx}px, 1fr))` }}
       >
         {displayCols.map((col) => {

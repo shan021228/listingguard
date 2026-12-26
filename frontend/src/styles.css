@@ -545,6 +545,12 @@ input[type="range"].set-range::-webkit-slider-thumb {
 .tc-count-tag b { color: var(--blue); font-family: var(--num); font-size: 15px; }
 
 .tc-board-3 { display: grid; grid-template-columns: repeat(3, minmax(276px, 1fr)); gap: 14px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
+.tc-board-3.compact { gap: 10px; }
+.tc-board-3.compact .tc-col-3 { min-width: 0; padding: 10px 8px 10px; overflow: hidden; }
+.tc-board-3.compact .tc-card-3 { padding: 8px 8px; border-radius: 13px; }
+.tc-board-3.compact .tc-card-3-top { gap: 7px; }
+.tc-board-3.compact .tc-card-3-top img { width: 46px; height: 36px; flex: 0 0 46px; border-radius: 7px; }
+.tc-board-3.compact .tc-col-head b { font-size: 13px; white-space: nowrap; }
 .tc-col-3 {
   border-radius: 22px; padding: 14px 12px 12px; min-width: 276px;
   background: rgba(255, 255, 255, 0.5); border: 1.5px solid var(--line);

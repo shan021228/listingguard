@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { ProductMiniGrid } from "../components/ProductMiniGrid";
 import type { StorePublishEntry } from "../components/PublishModal";
 import type { SheinStoreProfile } from "../shein/types";
@@ -771,8 +772,9 @@ export function ShopsPage({
           </div>
         </div>
       )}
-      {reauthShopId && (
-        <div className="scrim" onClick={() => !reauthRunning && setReauthShopId(null)}>
+      {reauthShopId &&
+        createPortal(
+          <div className="scrim" onClick={() => !reauthRunning && setReauthShopId(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="pill-row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
               <h2 style={{ margin: 0, fontSize: 20 }}>
@@ -849,8 +851,9 @@ export function ShopsPage({
               </div>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }
